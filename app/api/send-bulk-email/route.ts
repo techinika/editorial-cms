@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getActiveSubscribers } from "@/supabase/CRUD/queries";
 import { createCampaign, getCampaignById, updateCampaign } from "@/supabase/CRUD/queries";
 import { createRecipients } from "@/supabase/CRUD/queries";
-import { checkAuthStatusServer } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  isAdminOnly,
+} from "@/lib/auth-server";
+import { sanitizeHtml } from "@/lib/content-parser";
 
 const COMMS_WORKER_URL = (
   process.env.NEXT_PUBLIC_COMMS_WORKER_URL || "http://localhost:8789"
@@ -10,19 +15,31 @@ const COMMS_WORKER_URL = (
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const authResult = await checkAuthStatusServer();
-    if (!authResult.authenticated || !authResult.isAdmin) {
+    if (!isAdminOnly(authResult)) {
       return NextResponse.json({ error: "Admin access required" }, { status: 403 });
     }
 
-    const { subject, body, campaignId } = await request.json();
+    const { subject: rawSubject, body: rawBody, campaignId } = await request.json();
 
-    if (!subject || !body) {
+    if (
+      typeof rawSubject !== "string" ||
+      typeof rawBody !== "string" ||
+      !rawSubject.trim() ||
+      !rawBody.trim()
+    ) {
       return NextResponse.json(
         { success: false, error: "Subject and body are required" },
         { status: 400 }
       );
     }
+
+    const subject = rawSubject.trim().slice(0, 200);
+    const body = sanitizeHtml(rawBody.slice(0, 200_000));
 
     let campaign;
 

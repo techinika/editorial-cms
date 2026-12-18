@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Filter, Lightbulb, Plus, Search } from "lucide-react";
+import { Filter, Lightbulb, Search } from "lucide-react";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
+import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/components/Toast";
 import IdeaCard from "@/components/ideas/IdeaCard";
 import IdeaForm from "@/components/ideas/IdeaForm";
@@ -16,7 +19,7 @@ import {
   TERMINAL_STATUSES,
 } from "@/lib/idea";
 import type { ArticleIdea, IdeaStatus } from "@/types/idea";
-import type { AuthResult } from "@/lib/auth";
+import { hasPermission, type AuthResult } from "@/lib/auth";
 
 interface IdeasPageProps {
   user?: AuthResult;
@@ -32,7 +35,7 @@ interface IdeasPageProps {
 export default function IdeasPage({ user }: IdeasPageProps) {
   const router = useRouter();
   const { showToast } = useToast();
-  const isAdmin = Boolean(user?.isAdmin);
+  const isAdmin = hasPermission(user, "ideas.manage");
   const currentUserId = user?.user?.id ?? null;
 
   const {
@@ -45,6 +48,8 @@ export default function IdeasPage({ user }: IdeasPageProps) {
   const [showForm, setShowForm] = useState(false);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
+  const [deletingIdea, setDeletingIdea] = useState<ArticleIdea | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const terminal = useMemo(
     () => ideas.filter((i) => TERMINAL_STATUSES.includes(i.status)),
@@ -61,13 +66,16 @@ export default function IdeasPage({ user }: IdeasPageProps) {
     }
   };
 
-  const handleDelete = async (idea: ArticleIdea) => {
-    const hasArticle = Boolean(idea.article_id);
-    const message = hasArticle
-      ? `Delete "${idea.title}"? The article it produced will be kept and left unlinked.`
-      : `Delete "${idea.title}"? This cannot be undone.`;
-    if (!window.confirm(message)) return;
-    await remove(idea.id);
+  const handleDelete = (idea: ArticleIdea) => {
+    setDeletingIdea(idea);
+  };
+
+  const confirmDelete = async () => {
+    if (!deletingIdea) return;
+    setDeleteLoading(true);
+    await remove(deletingIdea.id);
+    setDeleteLoading(false);
+    setDeletingIdea(null);
   };
 
   const handleSubmit = async (payload: Parameters<typeof create>[0]) => {
@@ -78,33 +86,37 @@ export default function IdeasPage({ user }: IdeasPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <TopNavbar user={user} title="Editorial ideas" />
+      <TopNavbar user={user} title="Editorial Ideas" />
 
-      <div className="mx-auto max-w-[1600px] px-4 py-6">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={
+            isAdmin
+              ? {
+                  label: "Log Idea",
+                  onClick: () => {
+                    setEditing(null);
+                    setShowForm(true);
+                  },
+                }
+              : undefined
+          }
+        />
+
         {/* header */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-bold text-gray-900">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
               <Lightbulb className="h-5 w-5 text-amber-500" />
-              Editorial ideas
-            </h1>
+              Editorial pipeline
+            </h2>
             <p className="mt-0.5 text-sm text-gray-500">
               {isAdmin
                 ? `${total} pitch${total === 1 ? "" : "es"} in the pipeline`
                 : "Ideas assigned to you"}
             </p>
           </div>
-
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => { setEditing(null); setShowForm(true); }}
-              className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              <Plus className="h-4 w-4" />
-              Log idea
-            </button>
-          )}
         </div>
 
         {/* filters */}
@@ -232,12 +244,12 @@ export default function IdeasPage({ user }: IdeasPageProps) {
                         </span>
                       </div>
                       {idea.article && (
-                        <a
+                        <Link
                           href={`/edit/${idea.article.id}`}
                           className="text-xs text-blue-600 hover:underline"
                         >
                           {idea.article.title}
-                        </a>
+                        </Link>
                       )}
                     </div>
                   ))}
@@ -259,6 +271,21 @@ export default function IdeasPage({ user }: IdeasPageProps) {
           onSubmit={handleSubmit}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(deletingIdea)}
+        onClose={() => setDeletingIdea(null)}
+        onConfirm={confirmDelete}
+        title="Delete Idea"
+        message={
+          deletingIdea?.article_id
+            ? `Delete "${deletingIdea.title}"? The article it produced will be kept and left unlinked.`
+            : `Delete "${deletingIdea?.title || ""}"? This cannot be undone.`
+        }
+        confirmLabel="Delete"
+        type="danger"
+        loading={deleteLoading}
+      />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  assertSameOrigin,
   checkAuthStatusServer,
-  isAdminOnly,
+  hasServerPermission,
   isAuthorizedEditor,
 } from "@/lib/auth-server";
 import {
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ partners: await getPartnerPickerOptions() });
     }
 
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "partners.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -53,8 +54,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "partners.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

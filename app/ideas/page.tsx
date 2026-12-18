@@ -10,7 +10,7 @@ import { checkAuthStatusServer, requireEditor } from "@/lib/auth-server";
  */
 export default async function Ideas() {
   const authResult = await checkAuthStatusServer();
-  requireEditor(authResult, "/ideas");
+  await requireEditor(authResult, "/ideas");
 
   return <IdeasPage user={authResult} />;
 }

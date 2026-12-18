@@ -13,7 +13,7 @@ import {
   updateArticle,
   getCategories,
 } from "@/supabase/CRUD/queries";
-import { checkAuthStatus, AuthResult } from "@/lib/auth";
+import { checkAuthStatus, AuthResult, hasPermission } from "@/lib/auth";
 import { useToast } from "@/components/Toast";
 import { Category } from "@/types/category";
 import type { ContentType, PartnerOption } from "@/types/idea";
@@ -30,7 +30,12 @@ import {
   changeArticleOwner,
   fetchAllAuthors,
 } from "@/app/actions/contributors";
-import { Block, TOCEntry, convertLegacyContent } from "@/lib/content-parser";
+import {
+  Block,
+  TOCEntry,
+  convertLegacyContent,
+  isSafeHttpOrRelativeUrl,
+} from "@/lib/content-parser";
 
 export interface Metadata {
   title: string;
@@ -140,6 +145,10 @@ export function useArticleEditor({
     initialArticle?.blocks && initialArticle.blocks.length > 0 ? "blocks" : "html",
   );
 
+  const canPublish = hasPermission(authUser, "articles.publish");
+  const canReviewFeedback =
+    isOwner || hasPermission(authUser, "feedback.review") || isAdmin;
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: false, underline: false, strike: false }),
@@ -222,12 +231,15 @@ export function useArticleEditor({
   }, [editor, isSaving]);
 
   const setLink = useCallback(() => {
-    if (linkUrl) {
-      editor?.chain().focus().extendMarkRange("link").setLink({ href: linkUrl }).run();
-      setLinkUrl("");
-      setShowLinkInput(false);
+    if (!linkUrl) return;
+    if (!isSafeHttpOrRelativeUrl(linkUrl, true)) {
+      showToast("warning", "Please enter a valid http(s):// or relative URL");
+      return;
     }
-  }, [editor, linkUrl]);
+    editor?.chain().focus().extendMarkRange("link").setLink({ href: linkUrl.trim() }).run();
+    setLinkUrl("");
+    setShowLinkInput(false);
+  }, [editor, linkUrl, showToast]);
 
   const handleEditorImageUpload = useCallback(async () => {
     const input = document.createElement("input");
@@ -244,12 +256,13 @@ export function useArticleEditor({
             const response = await fetch("/api/inline-upload", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ file: reader.result, fileName: file.name, articleId, userId: authUser?.user?.id }),
+              body: JSON.stringify({ file: reader.result, fileName: file.name, articleId }),
             });
             const data = await response.json();
             setUploadingEditorImage(false);
-            if (data.url) {
-              editor?.chain().focus().insertContent(`<img src="${data.url}" data-asset-id="${data.assetId}" />`).run();
+            if (typeof data.url === "string" && isSafeHttpOrRelativeUrl(data.url, false)) {
+              const safeId = String(data.assetId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+              editor?.chain().focus().insertContent(`<img src="${encodeURI(data.url)}" data-asset-id="${safeId}" />`).run();
             }
           } catch {
             setUploadingEditorImage(false);
@@ -258,7 +271,7 @@ export function useArticleEditor({
       }
     };
     input.click();
-  }, [editor, articleId, authUser]);
+  }, [editor, articleId]);
 
   const handleEditorVideoUpload = useCallback(() => {
     const input = document.createElement("input");
@@ -276,12 +289,13 @@ export function useArticleEditor({
               const response = await fetch("/api/inline-video-upload", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ file: reader.result, fileName: file.name, articleId, userId: authUser?.user?.id }),
+                body: JSON.stringify({ file: reader.result, fileName: file.name, articleId }),
               });
               const data = await response.json();
               setUploadingEditorImage(false);
-              if (data.url) {
-                editor?.chain().focus().insertContent(`<video src="${data.url}" controls data-asset-id="${data.assetId}"></video>`).run();
+              if (typeof data.url === "string" && isSafeHttpOrRelativeUrl(data.url, false)) {
+                const safeId = String(data.assetId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+                editor?.chain().focus().insertContent(`<video src="${encodeURI(data.url)}" controls data-asset-id="${safeId}"></video>`).run();
               }
             } catch {
               setUploadingEditorImage(false);
@@ -291,19 +305,25 @@ export function useArticleEditor({
       }
     };
     input.click();
-  }, [editor, articleId, authUser]);
+  }, [editor, articleId]);
 
   const handleInlineImageSelect = useCallback(() => { setInlineAssetType("image"); setShowInlineAssetModal(true); }, []);
   const handleInlineVideoSelect = useCallback(() => { setInlineAssetType("video"); setShowInlineAssetModal(true); }, []);
 
   const handleExistingAssetSelect = useCallback(async (assetId: string, assetUrl: string) => {
     setShowInlineAssetModal(false);
-    if (inlineAssetType === "image") {
-      editor?.chain().focus().insertContent(`<img src="${assetUrl}" alt="" data-asset-id="${assetId}" />`).run();
-    } else {
-      editor?.chain().focus().insertContent(`<video src="${assetUrl}" controls data-asset-id="${assetId}"></video>`).run();
+    if (!isSafeHttpOrRelativeUrl(assetUrl, false)) {
+      showToast("error", "Selected asset has an invalid URL");
+      return;
     }
-  }, [editor, inlineAssetType]);
+    const safeId = assetId.replace(/[^a-zA-Z0-9_-]/g, "");
+    const safeUrl = encodeURI(assetUrl.trim());
+    if (inlineAssetType === "image") {
+      editor?.chain().focus().insertContent(`<img src="${safeUrl}" alt="" data-asset-id="${safeId}" />`).run();
+    } else {
+      editor?.chain().focus().insertContent(`<video src="${safeUrl}" controls data-asset-id="${safeId}"></video>`).run();
+    }
+  }, [editor, inlineAssetType, showToast]);
 
   const handleAssetClick = useCallback((e: MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -351,7 +371,10 @@ export function useArticleEditor({
   const removeThumbnail = () => setMetadata((prev) => ({ ...prev, image: null }));
 
   const handleSaveDraft = async () => {
-    if (!metadata.title.trim()) return;
+    if (!metadata.title.trim()) {
+      showToast("warning", "Please add a title before saving");
+      return;
+    }
     if (!authUser?.authenticated || !authUser.user) return;
     setIsSaving(true);
     const htmlContent = editor?.getHTML() || "";
@@ -365,7 +388,12 @@ export function useArticleEditor({
           author_id: authorId, author_name: authUser.user.user_metadata.full_name || null, thumbnail_id: metadata.thumbnail_id || null,
           sponsored: metadata.sponsored, content_type: metadata.content_type, partner_id: metadata.partner_id,
         });
-        if (result) setHasUnsavedChanges(false);
+        if (result) {
+          setHasUnsavedChanges(false);
+          showToast("success", "Draft saved");
+        } else {
+          showToast("error", "Failed to save draft");
+        }
       } else {
         const result = await createArticle({
           title: metadata.title, content: htmlContent, blocks: parsedBlocks,
@@ -374,13 +402,24 @@ export function useArticleEditor({
           author_id: authorId, author_name: authUser.user.user_metadata.full_name || null, thumbnail_id: metadata.thumbnail_id || null,
           sponsored: metadata.sponsored, content_type: metadata.content_type, partner_id: metadata.partner_id,
         });
-        if (result) { setArticleId(result.id); setHasUnsavedChanges(false); }
+        if (result) {
+          setArticleId(result.id);
+          setHasUnsavedChanges(false);
+          showToast("success", "Draft saved");
+        } else {
+          showToast("error", "Failed to save draft");
+        }
       }
     } finally { setIsSaving(false); }
   };
 
   const handlePublish = async () => {
     if (!authUser?.authenticated || !authUser.user) { setShowPublishModal(false); return; }
+    if (!canPublish) {
+      showToast("error", "You do not have permission to publish articles");
+      setShowPublishModal(false);
+      return;
+    }
     setIsSaving(true);
     const htmlContent = editor?.getHTML() || "";
     try {
@@ -408,16 +447,25 @@ export function useArticleEditor({
       if (result) {
         setArticleId(result.id);
         setIsPublished(true);
+        setHasUnsavedChanges(false);
+        showToast("success", "Article published!");
         fetch(`${process.env.NEXT_PUBLIC_BASE_MAIN_APP || "https://techinika.com"}/api/push/send`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: "New Article Published!", message: metadata.title, url: `${process.env.NEXT_PUBLIC_BASE_MAIN_APP || "https://techinika.com"}/${result.slug || result.id}`, articleId: result.id }),
         }).catch(() => {});
+      } else {
+        showToast("error", "Failed to publish article");
       }
     } finally { setIsSaving(false); setShowPublishModal(false); }
   };
 
   const handleUpdate = async () => {
     if (!authUser?.authenticated || !authUser.user) { setShowUpdateModal(false); return; }
+    if (isPublished && !canPublish) {
+      showToast("error", "You do not have permission to update published articles");
+      setShowUpdateModal(false);
+      return;
+    }
     setIsSaving(true);
     const htmlContent = editor?.getHTML() || "";
     try {
@@ -431,18 +479,26 @@ export function useArticleEditor({
         author_id: authorId, author_name: authUser.user.user_metadata.full_name || null, thumbnail_id: metadata.thumbnail_id || null,
         sponsored: metadata.sponsored, content_type: metadata.content_type, partner_id: metadata.partner_id,
       }, authUser.user.id);
+      if (result) {
+        setHasUnsavedChanges(false);
+        showToast("success", "Article updated!");
+      } else {
+        showToast("error", "Failed to update article");
+      }
     } finally { setIsSaving(false); setShowUpdateModal(false); }
   };
 
   const handlePublishCheck = () => {
+    if (!canPublish) { showToast("warning", "You do not have publish permission. Save as draft for review instead."); return; }
     if (!metadata.title.trim()) { showToast("warning", "Please add a title"); return; }
     if (!editor?.getText().trim()) { showToast("warning", "Please add some content"); return; }
-    if (isNewArticle && !isAdmin && unresolvedCount === 0) { showToast("warning", "Please add at least one feedback comment before publishing."); return; }
-    if (isOwner && !isAdmin && unresolvedCount > 0) { showToast("warning", `Please resolve all ${unresolvedCount} feedback item(s) before publishing.`); return; }
+    if (isNewArticle && !canReviewFeedback && !isAdmin && unresolvedCount === 0) { showToast("warning", "Please add at least one feedback comment before publishing."); return; }
+    if (isOwner && !canReviewFeedback && !isAdmin && unresolvedCount > 0) { showToast("warning", `Please resolve all ${unresolvedCount} feedback item(s) before publishing.`); return; }
     setShowPublishModal(true);
   };
 
   const handleUpdateCheck = () => {
+    if (isPublished && !canPublish) { showToast("warning", "You do not have publish permission to update live articles."); return; }
     if (!metadata.title.trim()) { showToast("warning", "Please add a title"); return; }
     if (!editor?.getText().trim()) { showToast("warning", "Please add some content"); return; }
     setShowUpdateModal(true);
@@ -591,5 +647,6 @@ export function useArticleEditor({
     handleGenerateSEO, handleGenerateArticle,
     handleSubmitComment, handleResolveFeedback, handleChangeOwner,
     handleAddContributor, handleRemoveContributor,
+    canPublish, canReviewFeedback,
   };
 }

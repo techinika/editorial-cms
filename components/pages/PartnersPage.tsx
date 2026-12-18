@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Building2, ExternalLink, Pencil, Search, Trash2 } from "lucide-react";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
+import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/components/Toast";
 import PartnerForm from "@/components/partners/PartnerForm";
 import type { Partner, PartnerInput } from "@/types/idea";
@@ -26,6 +28,8 @@ export default function PartnersPage({ user }: PartnersPageProps) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Partner | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [deletingPartner, setDeletingPartner] = useState<Partner | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,23 +107,28 @@ export default function PartnersPage({ user }: PartnersPageProps) {
     }
   };
 
-  const remove = async (partner: Partner) => {
-    const message = partner.article_count
-      ? `Delete ${partner.name}? Their ${partner.article_count} article(s) will be kept but no longer linked to a partner.`
-      : `Delete ${partner.name}? This cannot be undone.`;
-    if (!window.confirm(message)) return;
+  const remove = (partner: Partner) => {
+    setDeletingPartner(partner);
+  };
+
+  const confirmDelete = async () => {
+    if (!deletingPartner) return;
+    setDeleteLoading(true);
     try {
-      const res = await fetch(`/api/partners/${partner.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/partners/${deletingPartner.id}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         showToast("error", data.error || "Failed to delete the partner");
         return;
       }
       showToast("success", "Partner deleted");
+      setDeletingPartner(null);
       load();
     } catch (error) {
       console.error("Failed to delete partner:", error);
       showToast("error", "Failed to delete the partner");
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -127,28 +136,29 @@ export default function PartnersPage({ user }: PartnersPageProps) {
     <div className="min-h-screen bg-gray-50">
       <TopNavbar user={user} title="Partners" />
 
-      <div className="mx-auto max-w-5xl px-4 py-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-xl font-bold text-gray-900">
-              <Building2 className="h-5 w-5 text-indigo-500" />
-              Partners
-            </h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Sponsors, clients and sources of commissioned content
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => { setEditing(null); setShowForm(true); }}
-            className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add partner
-          </button>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={{
+            label: "Add Partner",
+            onClick: () => {
+              setEditing(null);
+              setShowForm(true);
+            },
+          }}
+        />
+
+        <div className="mb-5">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+            <Building2 className="h-5 w-5 text-indigo-500" />
+            Partners
+          </h2>
+          <p className="mt-0.5 text-sm text-gray-500">
+            Sponsors, clients and sources of commissioned content
+          </p>
         </div>
 
-        <div className="relative mb-5">
+        <div className="relative mb-5 max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
@@ -247,6 +257,21 @@ export default function PartnersPage({ user }: PartnersPageProps) {
         partner={editing}
         saving={saving}
         onSubmit={save}
+      />
+
+      <ConfirmModal
+        open={Boolean(deletingPartner)}
+        onClose={() => setDeletingPartner(null)}
+        onConfirm={confirmDelete}
+        title="Delete Partner"
+        message={
+          deletingPartner?.article_count
+            ? `Delete ${deletingPartner.name}? Their ${deletingPartner.article_count} article(s) will be kept but no longer linked to a partner.`
+            : `Delete ${deletingPartner?.name || ""}? This cannot be undone.`
+        }
+        confirmLabel="Delete"
+        type="danger"
+        loading={deleteLoading}
       />
     </div>
   );

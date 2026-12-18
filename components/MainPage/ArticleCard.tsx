@@ -20,6 +20,8 @@ interface ArticleCardProps {
   onDelete: (article: JoinedArticle) => void;
   copiedId: string | null;
   activity?: ArticlePendingActivity;
+  canUnpublish?: boolean;
+  canDelete?: boolean;
 }
 
 export default function ArticleCard({
@@ -30,6 +32,8 @@ export default function ArticleCard({
   onDelete,
   copiedId,
   activity,
+  canUnpublish = true,
+  canDelete = true,
 }: ArticleCardProps) {
   const hasActivity =
     activity &&
@@ -39,7 +43,7 @@ export default function ArticleCard({
     : 0;
 
   return (
-    <div className="group cursor-pointer">
+    <div onClick={() => onEdit(article.id)} className="group cursor-pointer">
       <div className="aspect-[3/4] bg-white border border-gray-200 rounded-lg overflow-hidden group-hover:border-[#3182ce] transition-all relative">
         {article.image || article.thumbnailAsset?.url ? (
           <img
@@ -100,7 +104,7 @@ export default function ArticleCard({
             >
               <Edit2 className="w-4 h-4" />
             </button>
-            {article.status === "published" && (
+            {article.status === "published" && canUnpublish && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -112,16 +116,18 @@ export default function ArticleCard({
                 <EyeOff className="w-4 h-4" />
               </button>
             )}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(article);
-              }}
-              className="p-1.5 bg-white/90 rounded-md hover:bg-white text-red-600 shadow-sm"
-              title="Delete"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {canDelete && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(article);
+                }}
+                className="p-1.5 bg-white/90 rounded-md hover:bg-white text-red-600 shadow-sm"
+                title="Delete"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>

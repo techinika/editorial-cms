@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAdminOnly } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+  isAuthorizedEditor,
+} from "@/lib/auth-server";
 import { getIdeaById } from "@/supabase/modules/ideas";
 import { convertIdeaToArticle } from "@/supabase/modules/ideaConversion";
 import { canConvert, isAssignedTo } from "@/lib/idea";
@@ -18,11 +23,18 @@ type Params = { params: Promise<{ id: string }> };
  * admin can also convert on an author's behalf, which is useful when someone
  * is unavailable; the article still belongs to the assignee either way.
  */
-export async function POST(_request: NextRequest, { params }: Params) {
+export async function POST(request: NextRequest, { params }: Params) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
     if (!auth.authenticated || !auth.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!isAuthorizedEditor(auth)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const { id } = await params;
@@ -31,9 +43,9 @@ export async function POST(_request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Idea not found" }, { status: 404 });
     }
 
-    const isAdmin = isAdminOnly(auth);
+    const canManageIdeas = hasServerPermission(auth, "ideas.manage");
     const isAssignee = isAssignedTo(idea, auth.user.id);
-    if (!isAdmin && !isAssignee) {
+    if (!canManageIdeas && !isAssignee) {
       return NextResponse.json(
         { error: "This idea is not assigned to you" },
         { status: 403 }

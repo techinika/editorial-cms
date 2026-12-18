@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAdminOnly } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+  isAuthorizedEditor,
+} from "@/lib/auth-server";
 import { deleteIdea, getIdeaById, updateIdea } from "@/supabase/modules/ideas";
 import { validateIdeaInput } from "@/lib/idea-validation";
 import { isAssignedTo } from "@/lib/idea";
@@ -19,13 +24,16 @@ export async function GET(_request: NextRequest, { params }: Params) {
     if (!auth.authenticated || !auth.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!isAuthorizedEditor(auth)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     const { id } = await params;
     const idea = await getIdeaById(id);
     if (!idea) {
       return NextResponse.json({ error: "Idea not found" }, { status: 404 });
     }
-    if (!isAdminOnly(auth) && !isAssignedTo(idea, auth.user.id)) {
+    if (!hasServerPermission(auth, "ideas.manage") && !isAssignedTo(idea, auth.user.id)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json({ idea });
@@ -43,8 +51,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
  */
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "ideas.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -80,10 +92,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
  * taking the published article with it. Delete the article separately if that
  * is what you want.
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(request: NextRequest, { params }: Params) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "ideas.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Filter, X } from "lucide-react";
+import { Filter, Search, X } from "lucide-react";
 import { Category } from "@/types/category";
 
 interface FilterPanelProps {
@@ -13,6 +13,8 @@ interface FilterPanelProps {
   setCategoryFilter: (category: string) => void;
   categories: Category[];
   onClearFilters: () => void;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
 }
 
 export default function FilterPanel({
@@ -24,18 +26,33 @@ export default function FilterPanel({
   setCategoryFilter,
   categories,
   onClearFilters,
+  searchQuery = "",
+  onSearchChange,
 }: FilterPanelProps) {
   const hasActiveFilters = statusFilter || categoryFilter;
 
   return (
     <>
-      <div className="mb-6 flex items-center gap-4 flex-wrap">
+      <div className="mb-6 flex items-center gap-3 flex-wrap">
+        {onSearchChange && (
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search articles..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-sm focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce] transition-all outline-none"
+            />
+          </div>
+        )}
+
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             showFilters || hasActiveFilters
               ? "bg-[#3182ce] text-white"
-              : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
+              : "bg-white text-gray-700 border border-slate-200 hover:bg-gray-50"
           }`}
         >
           <Filter className="w-4 h-4" />

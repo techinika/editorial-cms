@@ -1,19 +1,23 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   FileText,
   Search,
   Clock,
   AlertCircle,
-  Plus,
+  Loader2,
 } from "lucide-react";
 import { JoinedArticle } from "@/types/article";
-import { AuthResult } from "@/lib/auth";
+import {
+  AuthResult,
+  hasPermission,
+  isChiefEditorOrAdminRole,
+} from "@/lib/auth";
 import { getArticlesWithPendingFeedbackUser } from "@/supabase/CRUD/queries";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 
 interface PendingReviewPageProps {
   user: AuthResult;
@@ -25,28 +29,36 @@ export default function PendingReviewPage({ user }: PendingReviewPageProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
 
-  React.useEffect(() => {
-    loadArticles();
-  }, []);
+  const canReviewAll =
+    isChiefEditorOrAdminRole(user) || hasPermission(user, "feedback.review");
 
-  const loadArticles = async () => {
+  const loadArticles = useCallback(async () => {
     setLoading(true);
     try {
       if (!user.user?.id) {
         setLoading(false);
         return;
       }
-      const result = await getArticlesWithPendingFeedbackUser(user.user.id, user.isAdmin);
+      const result = await getArticlesWithPendingFeedbackUser(
+        user.user.id,
+        canReviewAll,
+      );
       setArticles(result);
     } catch (err) {
       console.error("Error loading articles:", err);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, [user.user?.id, canReviewAll]);
 
-  const filteredArticles = articles.filter((article) =>
-    article.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    article.summary?.toLowerCase().includes(searchQuery.toLowerCase())
+  useEffect(() => {
+    loadArticles();
+  }, [loadArticles]);
+
+  const filteredArticles = articles.filter(
+    (article) =>
+      article.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      article.summary?.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   const handleArticleClick = (articleId: string) => {
@@ -54,37 +66,12 @@ export default function PendingReviewPage({ user }: PendingReviewPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/30">
-       <TopNavbar
-         title="Pending Review"
-         icon={<Clock className="text-white w-6 h-6" />}
-         backHref="/"
-         user={user}
-       />
-       <main className="max-w-7xl mx-auto px-6 py-8">
-         <section className="mb-6">
-           <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-             Quick Actions
-           </h2>
-           <div className="flex flex-wrap gap-6">
-             <Link href="/create" className="group text-left">
-               <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                 <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-               </div>
-               <span className="text-sm font-medium">New Article</span>
-             </Link>
-             
-             <Link href="/" className="group text-left">
-               <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                 <FileText className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-               </div>
-               <span className="text-sm font-medium">Articles</span>
-             </Link>
-           </div>
-         </section>
-         
-         {/* Search */}
-         <div className="mb-8">
+    <div className="min-h-screen bg-gray-50 text-gray-800">
+      <TopNavbar title="Pending Review" user={user} />
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar user={user} />
+
+        <div className="mb-8">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
@@ -97,8 +84,12 @@ export default function PendingReviewPage({ user }: PendingReviewPageProps) {
           </div>
         </div>
 
-        {/* Articles Grid */}
-        {filteredArticles.length === 0 ? (
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-20 text-gray-500">
+            <Loader2 className="w-8 h-8 text-[#3182ce] animate-spin mb-3" />
+            <p className="text-sm">Loading pending reviews...</p>
+          </div>
+        ) : filteredArticles.length === 0 ? (
           <div className="text-center py-16">
             <Clock className="w-16 h-16 text-gray-300 mx-auto mb-4" />
             <h2 className="text-xl font-semibold text-gray-700 mb-2">

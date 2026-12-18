@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { TrendingUp } from "lucide-react";
 import { DailyViews, getViewsByDay } from "@/supabase/CRUD/queries";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 
 interface TrendChartProps {
   user?: AuthResult;
@@ -21,8 +21,8 @@ export default function TrendChart({ user }: TrendChartProps) {
   const loadTrend = async () => {
     if (!user?.user?.id) return;
     setLoading(true);
-    const isAdmin = user?.isAdmin;
-    const result = await getViewsByDay(days, isAdmin ? null : user.user.id);
+    const canViewAll = hasPermission(user, "analytics.view_all");
+    const result = await getViewsByDay(days, canViewAll ? null : user.user.id);
     setData(result);
     setLoading(false);
   };

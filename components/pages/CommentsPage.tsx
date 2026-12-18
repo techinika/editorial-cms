@@ -3,21 +3,15 @@
 import React, { useState, useEffect, useCallback } from "react";
 import {
   MessageCircle,
-  Check,
   CheckCircle,
   Trash2,
-  Eye,
-  ArrowLeft,
   Search,
   Filter,
-  X,
   AlertTriangle,
-  Plus,
-  FileText,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 import {
   getAllComments,
   getUserComments,
@@ -29,6 +23,7 @@ import { Comment } from "@/types/article";
 import { useToast } from "@/components/Toast";
 import Modal from "@/components/Modal";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 
 interface CommentsPageProps {
   user?: AuthResult;
@@ -45,13 +40,13 @@ export default function CommentsPage({ user }: CommentsPageProps) {
   const [deletingComment, setDeletingComment] = useState<Comment | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const isAdmin = user?.isAdmin || false;
+  const canModerateAll = hasPermission(user, "comments.moderate");
 
   const loadComments = useCallback(async () => {
     setLoading(true);
     try {
       let data: Comment[] = [];
-      if (isAdmin) {
+      if (canModerateAll) {
         data = await getAllComments();
       } else if (user?.user?.id) {
         data = await getUserComments(user.user.id);
@@ -63,7 +58,7 @@ export default function CommentsPage({ user }: CommentsPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, user?.user?.id, showToast]);
+  }, [canModerateAll, user?.user?.id, showToast]);
 
   useEffect(() => {
     loadComments();
@@ -132,40 +127,14 @@ export default function CommentsPage({ user }: CommentsPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <TopNavbar
-        title="Comments"
-        icon={<MessageCircle className="text-white w-6 h-6" />}
-        backHref="/"
-        badge={unreadCount > 0 ? { text: `${unreadCount} unread`, color: "amber" } : undefined}
-        user={user}
-      />
+      <TopNavbar title="Comments" user={user} />
 
-       <main className="max-w-5xl mx-auto p-8">
-         {/* Quick Actions */}
-         <section className="mb-6">
-           <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-             Quick Actions
-           </h2>
-           <div className="flex flex-wrap gap-6">
-             <Link href="/create" className="group text-left">
-               <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                 <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-               </div>
-               <span className="text-sm font-medium">New Article</span>
-             </Link>
-             
-             <Link href="/" className="group text-left">
-               <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                 <FileText className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-               </div>
-               <span className="text-sm font-medium">Articles</span>
-             </Link>
-           </div>
-         </section>
-         
+       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+         <QuickActionsBar user={user} />
+
          {/* Search and Filter */}
-         <div className="mb-6 flex items-center gap-4">
-          <div className="flex-1 relative">
+         <div className="mb-6 flex flex-wrap items-center gap-4">
+          <div className="flex-1 min-w-[220px] relative">
             <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400" />
             <input
               type="text"
@@ -177,14 +146,16 @@ export default function CommentsPage({ user }: CommentsPageProps) {
           </div>
           <button
             onClick={() => setFilterUnread(!filterUnread)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
               filterUnread
                 ? "bg-[#3182ce] text-white"
                 : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
             }`}
           >
             <Filter className="w-4 h-4" />
-            <span className="text-sm font-medium">Unread Only</span>
+            <span className="text-sm font-medium">
+              Unread Only{unreadCount > 0 ? ` (${unreadCount})` : ""}
+            </span>
           </button>
         </div>
 
@@ -251,7 +222,7 @@ export default function CommentsPage({ user }: CommentsPageProps) {
                         <CheckCircle className="w-4 h-4" />
                       </button>
                     )}
-                    {isAdmin && (
+                    {canModerateAll && (
                       <button
                         onClick={() => handleDeleteClick(comment)}
                         className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-md"

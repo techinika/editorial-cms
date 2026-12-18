@@ -5,12 +5,9 @@ import {
   FileText,
   Eye,
   Users,
-  BarChart3,
   Calendar,
-  Plus,
   TrendingUp,
 } from "lucide-react";
-import Link from "next/link";
 import {
   UserStats,
   getUserStats,
@@ -20,12 +17,13 @@ import {
   ContributorArticle,
   getAllStats,
 } from "@/supabase/CRUD/queries";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 import { JoinedArticle } from "@/types/article";
 import PeriodStatsSection from "@/components/Stats/PeriodStatsSection";
 import TrendChart from "@/components/Stats/TrendChart";
 import { KPICard, EmptyState, StatusBadge } from "@/components/Stats/StatsSubComponents";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 
 interface StatsPageProps {
   user?: AuthResult;
@@ -45,12 +43,13 @@ export default function StatsPage({ user }: StatsPageProps) {
     }
   }, [user]);
 
+  const canViewAllStats = hasPermission(user, "analytics.view_all");
+
   const loadStats = async (userId: string) => {
     setLoading(true);
     try {
-      const isAdmin = user?.isAdmin;
       const [statsData, ownData, contributedData, authorData] = await Promise.all([
-        isAdmin ? getAllStats() : getUserStats(userId),
+        canViewAllStats ? getAllStats() : getUserStats(userId),
         getUserOwnArticles(userId, 10),
         getUserContributedArticles(userId),
         getAuthorInfo(userId),
@@ -86,29 +85,12 @@ export default function StatsPage({ user }: StatsPageProps) {
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
       <TopNavbar
-        title="My Statistics"
-        icon={<BarChart3 className="text-white w-6 h-6" />}
+        title={canViewAllStats ? "Analytics" : "My Stats"}
         user={user}
       />
 
-      <main className="max-w-7xl mx-auto p-8">
-        <section className="mb-6">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">Quick Actions</h2>
-          <div className="flex flex-wrap gap-6">
-            <Link href="/create" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">New Article</span>
-            </Link>
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
-          </div>
-        </section>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar user={user} />
 
         {loading ? (
           <div className="flex items-center justify-center py-20">

@@ -1,164 +1,37 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import {
-  Search,
-  Loader2,
-  User,
-  Shield,
-  ToggleLeft,
-  ToggleRight,
-  FileText,
-  ArrowLeft,
-  Check,
-  X,
-  Building,
-  Plus,
-} from "lucide-react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Author } from "@/types/author";
-import { UserCompany } from "@/types/user-company";
-import {
-  getAllAuthorsWithRoles,
-  updateAuthorRole,
-  toggleAuthorAdmin,
-  toggleAuthorActive,
-  getCompanyRequests,
-  getVerifiedUserCompanies,
-  approveUserCompany,
-  rejectUserCompany,
-} from "@/supabase/CRUD/queries";
-import { useToast } from "@/components/Toast";
-import { AuthResult } from "@/lib/auth";
+import React from "react";
+import { Loader2, Search, Shield, UserPlus, AlertTriangle } from "lucide-react";
+import { AuthResult, isAdminRole } from "@/lib/auth";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
+import AuthorsDirectoryTable from "@/components/authors/AuthorsDirectoryTable";
+import PermissionsMatrix from "@/components/authors/PermissionsMatrix";
+import UserPermissionsModal from "@/components/authors/UserPermissionsModal";
+import AddAuthorModal from "@/components/authors/AddAuthorModal";
+import CompanyRequestsPanel from "@/components/authors/CompanyRequestsPanel";
+import {
+  RoleFilter,
+  useAuthorsManagement,
+} from "@/components/authors/useAuthorsManagement";
 
 interface AuthorsPageProps {
   user?: AuthResult;
 }
 
 export default function AuthorsPage({ user }: AuthorsPageProps) {
-  const router = useRouter();
-  const { showToast } = useToast();
-  const [authors, setAuthors] = useState<Author[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [saving, setSaving] = useState<string | null>(null);
-  const [companyRequests, setCompanyRequests] = useState<UserCompany[]>([]);
-  const [verifiedCompanies, setVerifiedCompanies] = useState<UserCompany[]>([]);
-  const [showCompanies, setShowCompanies] = useState(false);
-
-  const isAdmin = user?.isAdmin || false;
-
-  useEffect(() => {
-    loadAuthors();
-    if (isAdmin) {
-      loadCompanyData();
-    }
-  }, []);
-
-  const loadAuthors = async () => {
-    setLoading(true);
-    const data = await getAllAuthorsWithRoles(search || undefined);
-    setAuthors(data);
-    setLoading(false);
-  };
-
-  const loadCompanyData = async () => {
-    const requests = await getCompanyRequests();
-    const verified = await getVerifiedUserCompanies();
-    setCompanyRequests(requests);
-    setVerifiedCompanies(verified);
-  };
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      loadAuthors();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const handleApproveCompany = async (id: string) => {
-    setSaving(id);
-    const success = await approveUserCompany(id);
-    setSaving(null);
-    if (success) {
-      showToast("success", "Company request approved");
-      loadCompanyData();
-    } else {
-      showToast("error", "Failed to approve");
-    }
-  };
-
-  const handleRejectCompany = async (id: string) => {
-    setSaving(id);
-    const success = await rejectUserCompany(id);
-    setSaving(null);
-    if (success) {
-      showToast("success", "Company request rejected");
-      loadCompanyData();
-    } else {
-      showToast("error", "Failed to reject");
-    }
-  };
-
-  const handleRoleChange = async (authorId: string, role: string) => {
-    if (!isAdmin) return;
-    setSaving(authorId);
-    const success = await updateAuthorRole(authorId, role);
-    setSaving(null);
-    if (success) {
-      showToast("success", "Role updated");
-      loadAuthors();
-    } else {
-      showToast("error", "Failed to update role");
-    }
-  };
-
-  const handleAdminToggle = async (authorId: string, isAdminValue: boolean) => {
-    if (!isAdmin) return;
-    setSaving(authorId);
-    const success = await toggleAuthorAdmin(authorId, isAdminValue);
-    setSaving(null);
-    if (success) {
-      showToast("success", isAdminValue ? "Admin granted" : "Admin removed");
-      loadAuthors();
-    } else {
-      showToast("error", "Failed to update admin");
-    }
-  };
-
-  const handleActiveToggle = async (authorId: string, active: boolean) => {
-    if (!isAdmin) return;
-    setSaving(authorId);
-    const success = await toggleAuthorActive(authorId, active);
-    setSaving(null);
-    if (success) {
-      showToast("success", active ? "User activated" : "User deactivated");
-      loadAuthors();
-    } else {
-      showToast("error", "Failed to update status");
-    }
-  };
-
-  const authorsList = authors.filter(
-    (a) => a.role === "author" || a.role === "manager",
-  );
-  const undecided = authors.filter((a) => a.role === "undecided");
+  const isAdmin = isAdminRole(user);
+  const state = useAuthorsManagement(isAdmin);
 
   if (!isAdmin) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <TopNavbar
-          title="Blog CMS"
-          icon={<FileText className="text-white w-6 h-6" />}
-          user={user}
-        />
-        <div className="p-8 text-center">
-          <Shield className="w-16 h-16 mx-auto text-gray-300 mb-4" />
-          <h1 className="text-xl font-semibold text-gray-900">Access Denied</h1>
-          <p className="text-gray-500 mt-2">
-            You need admin access to view this page.
+      <div className="min-h-screen bg-slate-50">
+        <TopNavbar title="Roles & Permissions" user={user} />
+        <div className="p-12 text-center">
+          <Shield className="w-14 h-14 mx-auto text-slate-300 mb-4" />
+          <h1 className="text-xl font-semibold text-slate-900">Access Denied</h1>
+          <p className="text-sm text-slate-500 mt-2">
+            Administrator access is required to manage team roles and permissions.
           </p>
         </div>
       </div>
@@ -166,408 +39,179 @@ export default function AuthorsPage({ user }: AuthorsPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <TopNavbar
-        title="Blog CMS"
-        icon={<FileText className="text-white w-6 h-6" />}
-        user={user}
-        actions={
-          isAdmin ? (
-            <button
-              onClick={() => setShowCompanies(!showCompanies)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium ${
-                showCompanies
-                  ? "bg-[#3182ce] text-white"
-                  : "bg-gray-100 text-gray-700"
-              }`}
-            >
-              <Building className="w-4 h-4" />
-              Companies
-            </button>
-          ) : undefined
-        }
-      />
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <TopNavbar title="Roles & Permissions" user={user} />
 
-      <main className="max-w-6xl mx-auto p-6">
-        <section className="mb-6">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-            Quick Actions
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <QuickActionsBar
+          user={user}
+          className="mb-0"
+          primaryAction={{
+            label: "Add Member",
+            onClick: () => state.setShowAddModal(true),
+            icon: <UserPlus className="w-4 h-4 shrink-0" />,
+          }}
+        />
+
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">
+            Team Roles &amp; Granular Permissions
           </h2>
-          <div className="flex flex-wrap gap-6">
-            <button
-              onClick={() => {
-                // Navigate to create author form or similar action
-                showToast("info", "Author creation would be implemented here");
-              }}
-              className="group text-left"
-            >
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Add New Author</span>
-            </button>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Assign base roles or tailor per-user capabilities across writers and editors.
+          </p>
+        </div>
 
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText
-                  className="w-12 h-12 text-[#3182ce]"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
+        {!state.permissionsSchemaReady && (
+          <div className="p-4 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Per-user overrides require the permissions column migration</p>
+              <p className="text-xs text-amber-800 mt-1">
+                Base role permissions work now. Run{" "}
+                <code className="font-mono">supabase/migrations/20261218_add_author_permissions.sql</code>{" "}
+                in Supabase to enable saving custom privilege grants and revocations per user.
+              </p>
+            </div>
           </div>
-        </section>
+        )}
 
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">Authors & Users</h1>
-          <div className="relative w-80">
-            <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search users..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-white border border-gray-200 rounded-lg py-2.5 pl-12 pr-4 focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20"
-            />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <p className="text-xs text-slate-500">Total Roster</p>
+            <p className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
+              {state.metrics.total}
+            </p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <p className="text-xs text-slate-500">Active Writers &amp; Editors</p>
+            <p className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
+              {state.metrics.activeEditorial}
+            </p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <p className="text-xs text-slate-500">Administrators</p>
+            <p className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
+              {state.metrics.adminCount}
+            </p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <p className="text-xs text-slate-500">Custom Overrides</p>
+            <p className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
+              {state.metrics.customCount}
+            </p>
           </div>
         </div>
 
-        {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="w-8 h-8 text-[#3182ce] animate-spin" />
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            <button
+              type="button"
+              onClick={() => state.setActiveTab("directory")}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                state.activeTab === "directory"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Team &amp; Permissions
+            </button>
+            <button
+              type="button"
+              onClick={() => state.setActiveTab("matrix")}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                state.activeTab === "matrix"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Role Matrix
+            </button>
+            <button
+              type="button"
+              onClick={() => state.setActiveTab("companies")}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                state.activeTab === "companies"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Company Access ({state.companyRequests.length})
+            </button>
           </div>
+
+          {state.activeTab === "directory" && (
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                aria-label="Filter by role"
+                value={state.roleFilter}
+                onChange={(e) => state.setRoleFilter(e.target.value as RoleFilter)}
+                className="bg-white border border-slate-200 rounded-md px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20"
+              >
+                <option value="all">All members</option>
+                <option value="author">Writers</option>
+                <option value="manager">Chief Editors</option>
+                <option value="admin">Admins</option>
+                <option value="custom">Custom privileges</option>
+                <option value="undecided">Undecided / Readers</option>
+                <option value="inactive">Inactive</option>
+              </select>
+
+              <div className="relative w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search name or username..."
+                  value={state.search}
+                  onChange={(e) => state.setSearch(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-md py-2 pl-9 pr-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {state.loading ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="w-7 h-7 text-[#3182ce] animate-spin" />
+          </div>
+        ) : state.activeTab === "directory" ? (
+          <AuthorsDirectoryTable
+            authors={state.filteredAuthors}
+            currentUserId={user?.user?.id}
+            savingId={state.savingId}
+            onRoleChange={state.handleRoleChange}
+            onAdminToggle={state.handleAdminToggle}
+            onActiveToggle={state.handleActiveToggle}
+            onManagePermissions={(author) => state.setSelectedAuthor(author)}
+          />
+        ) : state.activeTab === "matrix" ? (
+          <PermissionsMatrix authors={state.authors} />
         ) : (
-          <div className="space-y-8">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <Shield className="w-5 h-5" /> Authors & Managers (
-                {authorsList.length})
-              </h2>
-              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        User
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Role
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Admin
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Active
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {authorsList.map((author) => (
-                      <tr key={author.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
-                              {author.imageAsset?.url ? (
-                                <img
-                                  src={author.imageAsset?.url}
-                                  alt={author.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <User className="w-5 h-5 text-gray-400" />
-                              )}
-                            </div>
-                            <div>
-                              <p className="font-medium text-gray-900">
-                                {author.name}
-                              </p>
-                              <p className="text-sm text-gray-500">
-                                {author.username || "No username"}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <select
-                            value={author.role}
-                            onChange={(e) =>
-                              handleRoleChange(author.id, e.target.value)
-                            }
-                            disabled={saving === author.id}
-                            className="bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 disabled:opacity-50"
-                          >
-                            <option value="author">Author</option>
-                            <option value="manager">Manager</option>
-                            <option value="undecided">Undecided</option>
-                          </select>
-                        </td>
-                        <td className="px-4 py-3">
-                          <button
-                            onClick={() =>
-                              handleAdminToggle(author.id, !author.is_admin)
-                            }
-                            disabled={saving === author.id}
-                            className={`flex items-center gap-1 ${author.is_admin ? "text-green-600" : "text-gray-400"}`}
-                          >
-                            {author.is_admin ? (
-                              <Shield className="w-5 h-5" />
-                            ) : (
-                              <Shield className="w-5 h-5" />
-                            )}
-                            <span className="text-sm">
-                              {author.is_admin ? "Yes" : "No"}
-                            </span>
-                          </button>
-                        </td>
-                        <td className="px-4 py-3">
-                          <button
-                            onClick={() =>
-                              handleActiveToggle(author.id, !author.active)
-                            }
-                            disabled={saving === author.id}
-                            className={
-                              author.active ? "text-green-600" : "text-red-600"
-                            }
-                          >
-                            {author.active ? (
-                              <ToggleRight className="w-8 h-5" />
-                            ) : (
-                              <ToggleLeft className="w-8 h-5" />
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {authorsList.length === 0 && (
-                  <div className="py-8 text-center text-gray-500">
-                    No authors found
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <User className="w-5 h-5" /> Undecided ({undecided.length})
-              </h2>
-              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        User
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Role
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Active
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {undecided.map((author) => (
-                      <tr key={author.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
-                              {author.imageAsset?.url ? (
-                                <img
-                                  src={author.imageAsset?.url}
-                                  alt={author.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <User className="w-5 h-5 text-gray-400" />
-                              )}
-                            </div>
-                            <div>
-                              <p className="font-medium text-gray-900">
-                                {author.name}
-                              </p>
-                              <p className="text-sm text-gray-500">
-                                {author.username || "No username"}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <select
-                            value={author.role}
-                            onChange={(e) =>
-                              handleRoleChange(author.id, e.target.value)
-                            }
-                            disabled={saving === author.id}
-                            className="bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 disabled:opacity-50"
-                          >
-                            <option value="author">Author</option>
-                            <option value="manager">Manager</option>
-                            <option value="undecided">Undecided</option>
-                          </select>
-                        </td>
-                        <td className="px-4 py-3">
-                          <button
-                            onClick={() =>
-                              handleActiveToggle(author.id, !author.active)
-                            }
-                            disabled={saving === author.id}
-                            className={
-                              author.active ? "text-green-600" : "text-red-600"
-                            }
-                          >
-                            {author.active ? (
-                              <ToggleRight className="w-8 h-5" />
-                            ) : (
-                              <ToggleLeft className="w-8 h-5" />
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {undecided.length === 0 && (
-                  <div className="py-8 text-center text-gray-500">
-                    No undecided users found
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {showCompanies && (
-          <div className="space-y-8">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-2 mt-8 flex items-center gap-2">
-                <Check className="w-5 h-5 text-green-600" /> Verified Managers (
-                {verifiedCompanies.length})
-              </h2>
-              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        User
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Company
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Role
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {verifiedCompanies.map((uc) => (
-                      <tr key={uc.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-gray-900">
-                            {uc.addedByUser?.name || "Unknown"}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-gray-900">
-                            {uc.company?.name || "Unknown"}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="text-sm text-gray-600">
-                            {uc.role}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {verifiedCompanies.length === 0 && (
-                  <div className="py-8 text-center text-gray-500">
-                    No verified managers
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <Building className="w-5 h-5" /> Company Requests (
-                {companyRequests.length})
-              </h2>
-              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        User
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Company
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Status
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {companyRequests.map((uc) => (
-                      <tr key={uc.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-gray-900">
-                            {uc.addedByUser?.name || "Unknown"}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-gray-900">
-                            {uc.company?.name || "Unknown"}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`text-sm px-2 py-1 rounded ${
-                              uc.status === "rejected"
-                                ? "bg-red-100 text-red-700"
-                                : "bg-yellow-100 text-yellow-700"
-                            }`}
-                          >
-                            {uc.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 flex gap-2">
-                          <button
-                            onClick={() => handleApproveCompany(uc.id)}
-                            disabled={saving === uc.id}
-                            className="p-1 text-green-600 hover:text-green-700 disabled:opacity-50"
-                          >
-                            <Check className="w-5 h-5" />
-                          </button>
-                          <button
-                            onClick={() => handleRejectCompany(uc.id)}
-                            disabled={saving === uc.id}
-                            className="p-1 text-red-600 hover:text-red-700 disabled:opacity-50"
-                          >
-                            <X className="w-5 h-5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {companyRequests.length === 0 && (
-                  <div className="py-8 text-center text-gray-500">
-                    No pending requests
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <CompanyRequestsPanel
+            companyRequests={state.companyRequests}
+            verifiedCompanies={state.verifiedCompanies}
+            saving={state.savingId}
+            onApprove={state.handleApproveCompany}
+            onReject={state.handleRejectCompany}
+          />
         )}
       </main>
+
+      <UserPermissionsModal
+        open={Boolean(state.selectedAuthor)}
+        author={state.selectedAuthor}
+        saving={state.savingPermissions}
+        migrationNeeded={!state.permissionsSchemaReady}
+        onClose={() => state.setSelectedAuthor(null)}
+        onSave={state.handleSavePermissions}
+      />
+
+      <AddAuthorModal
+        open={state.showAddModal}
+        onClose={() => state.setShowAddModal(false)}
+        onCreate={state.handleCreateAuthor}
+      />
     </div>
   );
 }

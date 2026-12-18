@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 
 const AI_WORKER_URL = (
   process.env.NEXT_PUBLIC_AI_WORKER_URL || "http://localhost:8788"
@@ -40,8 +44,12 @@ ARTICLE REQUIREMENTS
 
 export async function POST(request: Request) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(auth)) {
+    if (!hasServerPermission(auth, "articles.create")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -49,6 +57,13 @@ export async function POST(request: Request) {
 
     if (!sourceMaterial || typeof sourceMaterial !== "string" || !sourceMaterial.trim()) {
       return NextResponse.json({ error: "Source material is required" }, { status: 400 });
+    }
+
+    if (sourceMaterial.length > 30000) {
+      return NextResponse.json(
+        { error: "Source material exceeds maximum length of 30,000 characters" },
+        { status: 400 }
+      );
     }
 
     const aiRes = await fetch(`${AI_WORKER_URL}/api/ai/generate`, {
@@ -64,6 +79,7 @@ export async function POST(request: Request) {
         json: true,
         temperature: 0.7,
       }),
+      signal: AbortSignal.timeout(45000),
     });
 
     const aiData = await aiRes.json().catch(() => ({}));

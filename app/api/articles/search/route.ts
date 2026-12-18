@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import { checkAuthStatusServer, hasServerPermission } from "@/lib/auth-server";
 import { searchArticleOptions } from "@/supabase/modules/articleOptions";
 
 /**
@@ -13,7 +13,11 @@ import { searchArticleOptions } from "@/supabase/modules/articleOptions";
 export async function GET(request: NextRequest) {
   try {
     const authResult = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(authResult)) {
+    if (
+      !hasServerPermission(authResult, "videos.manage") &&
+      !hasServerPermission(authResult, "matches.manage") &&
+      !hasServerPermission(authResult, "articles.edit_any")
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

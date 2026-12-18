@@ -24,13 +24,14 @@ import {
   deleteAsset,
   getAssetUsage,
 } from "@/supabase/CRUD/queries";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 import Link from "next/link";
 import { useToast } from "@/components/Toast";
 import AssetAssignModal from "@/components/AssetAssignModal";
 import AssetEditModal from "@/components/AssetEditModal";
 import Modal from "@/components/Modal";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 
 interface AssetsPageProps {
   user?: AuthResult;
@@ -68,13 +69,14 @@ export default function AssetsPage({ user }: AssetsPageProps) {
     loadAssets();
   }, []);
 
+  const canManageAllAssets = hasPermission(user, "assets.manage_all");
+
   const loadAssets = async () => {
     setLoading(true);
     const userId = user?.user?.id;
-    const isAdmin = user?.isAdmin || false;
     const data = typeFilter
-      ? await getAssetsByType(typeFilter, 0, 20, userId, isAdmin)
-      : await getAssets(0, 20, userId, isAdmin);
+      ? await getAssetsByType(typeFilter, 0, 20, userId, canManageAllAssets)
+      : await getAssets(0, 20, userId, canManageAllAssets);
     setAssets(data);
     setHasMore(data.length === 20);
     setLoading(false);
@@ -84,10 +86,9 @@ export default function AssetsPage({ user }: AssetsPageProps) {
     if (loading || !hasMore) return;
     setLoading(true);
     const userId = user?.user?.id;
-    const isAdmin = user?.isAdmin || false;
     const newAssets = typeFilter
-      ? await getAssetsByType(typeFilter, page, 20, userId, isAdmin)
-      : await getAssets(page, 20, userId, isAdmin);
+      ? await getAssetsByType(typeFilter, page, 20, userId, canManageAllAssets)
+      : await getAssets(page, 20, userId, canManageAllAssets);
     setAssets((prev) => [...prev, ...newAssets]);
     setPage((prev) => prev + 1);
     setHasMore(newAssets.length === 20);
@@ -103,12 +104,11 @@ export default function AssetsPage({ user }: AssetsPageProps) {
       }
       setSearching(true);
       const userId = user?.user?.id;
-      const isAdmin = user?.isAdmin || false;
-      const results = await searchAssets(query, userId, isAdmin);
+      const results = await searchAssets(query, userId, canManageAllAssets);
       setAssets(results);
       setSearching(false);
     },
-    [user],
+    [canManageAllAssets, user?.user?.id],
   );
 
   useEffect(() => {
@@ -156,6 +156,8 @@ export default function AssetsPage({ user }: AssetsPageProps) {
     if (success) {
       setAssets((prev) => prev.filter((a) => a.id !== deletingAsset.id));
       showToast("success", "Asset deleted successfully!");
+    } else {
+      showToast("error", "Failed to delete asset");
     }
     setDeleteLoading(false);
     setShowDeleteModal(false);
@@ -194,42 +196,16 @@ export default function AssetsPage({ user }: AssetsPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <TopNavbar
-        title="Assets"
-        icon={<Image className="text-white w-6 h-6" />}
-        user={user}
-      />
+      <TopNavbar title="Assets" user={user} />
 
-      <main className="max-w-7xl mx-auto p-8">
-        <section className="mb-8">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-            Quick Actions
-          </h2>
-          <div className="flex flex-wrap gap-6">
-            <button
-              onClick={() => {
-                setEditingAsset(null); // Clear any asset being edited
-                setShowEditModal(true);
-              }}
-              className="group text-left"
-            >
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Add Asset</span>
-            </button>
-
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText
-                  className="w-12 h-12 text-[#3182ce]"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
-          </div>
-        </section>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={{
+            label: "Add Asset",
+            onClick: handleAddAssetClick,
+          }}
+        />
 
         <div className="flex items-center gap-4 justify-between">
           <div className="mb-6 flex items-center gap-4 flex-wrap">

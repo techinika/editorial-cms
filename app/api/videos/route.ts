@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 import {
   listVideos,
   createVideo,
@@ -13,7 +17,7 @@ import type { VideoStatus, VideoInput } from "@/types/video";
 export async function GET(request: NextRequest) {
   try {
     const authResult = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(authResult)) {
+    if (!hasServerPermission(authResult, "videos.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -51,8 +55,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const authResult = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(authResult)) {
+    if (!hasServerPermission(authResult, "videos.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

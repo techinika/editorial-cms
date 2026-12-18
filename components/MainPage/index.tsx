@@ -1,11 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import {
-  Plus,
-  FileText,
-  Search,
-} from "lucide-react";
+import { FileText } from "lucide-react";
 import { JoinedArticle, ArticlePendingActivity } from "@/types/article";
 import {
   getArticles,
@@ -18,10 +14,10 @@ import {
   getAllPendingActivity,
 } from "@/supabase/CRUD/queries";
 import { useRouter } from "next/navigation";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission, isAdminRole } from "@/lib/auth";
 import { Category } from "@/types/category";
 import { useToast } from "@/components/Toast";
-import UserNav from "@/components/UserNav";
+import TopNavbar from "@/components/TopNavbar";
 import ArticleCard from "./ArticleCard";
 import FilterPanel from "./FilterPanel";
 import QuickActions from "./QuickActions";
@@ -183,7 +179,27 @@ export default function MainPage({
     }
   };
 
+  const canDeleteArticle = (article: JoinedArticle) =>
+    Boolean(
+      user &&
+        (hasPermission(user, "articles.delete") ||
+          article.author?.id === user.user?.id),
+    );
+
+  const canUnpublishArticle = (article: JoinedArticle) =>
+    Boolean(
+      user &&
+        hasPermission(user, "articles.publish") &&
+        (article.author?.id === user.user?.id ||
+          hasPermission(user, "articles.edit_any") ||
+          isAdminRole(user)),
+    );
+
   const handleDeleteClick = (article: JoinedArticle) => {
+    if (!canDeleteArticle(article)) {
+      showToast("error", "You do not have permission to delete this article");
+      return;
+    }
     setDeletingArticle(article);
     setShowDeleteModal(true);
   };
@@ -196,6 +212,9 @@ export default function MainPage({
     if (success) {
       setDrafts((prev) => prev.filter((a) => a.id !== deletingArticle.id));
       setPublished((prev) => prev.filter((a) => a.id !== deletingArticle.id));
+      showToast("success", "Article deleted");
+    } else {
+      showToast("error", "Failed to delete article");
     }
     setDeleteLoading(false);
     setShowDeleteModal(false);
@@ -203,8 +222,8 @@ export default function MainPage({
   };
 
   const handleUnpublishClick = (article: JoinedArticle) => {
-    if (!user || (!user.isAdmin && article.author?.id !== user.user?.id)) {
-      showToast("error", "Only the article owner or admin can unpublish");
+    if (!canUnpublishArticle(article)) {
+      showToast("error", "You do not have permission to unpublish this article");
       return;
     }
     setUnpublishArticle(article);
@@ -224,6 +243,9 @@ export default function MainPage({
     if (result) {
       setPublished((prev) => prev.filter((a) => a.id !== unpublishArticle.id));
       setDrafts((prev) => [result as unknown as JoinedArticle, ...prev]);
+      showToast("success", "Article unpublished and moved to drafts");
+    } else {
+      showToast("error", "Failed to unpublish article");
     }
 
     setUnpublishLoading(false);
@@ -237,33 +259,11 @@ export default function MainPage({
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <header className="flex items-center justify-between px-6 py-3 bg-white shadow-lg sticky top-0 z-10">
-        <div className="flex items-center gap-4">
-          <div className="bg-[#3182ce] p-2 rounded-lg">
-            <FileText className="text-white w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-medium">Blog CMS</h1>
-        </div>
+      <TopNavbar title="Articles" user={user} />
 
-        <div className="flex-1 max-w-2xl mx-12">
-          <div className="relative group">
-            <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400 group-focus-within:text-[#3182ce]" />
-            <input
-              type="text"
-              placeholder="Search articles..."
-              value={searchQuery}
-              onChange={(e) => handleSearch(e.target.value)}
-              className="w-full bg-gray-100 border-none rounded-lg py-2.5 pl-12 pr-4 focus:bg-white focus:ring-2 focus:ring-[#3182ce]/20 transition-all outline-none"
-            />
-          </div>
-        </div>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActions user={user} />
 
-        <div className="flex items-center gap-2">
-          <UserNav user={user} />
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto p-8">
         <FilterPanel
           showFilters={showFilters}
           setShowFilters={setShowFilters}
@@ -273,9 +273,9 @@ export default function MainPage({
           setCategoryFilter={setCategoryFilter}
           categories={categories}
           onClearFilters={clearFilters}
+          searchQuery={searchQuery}
+          onSearchChange={handleSearch}
         />
-
-        <QuickActions user={user} />
 
         <section>
           {drafts.length > 0 && (
@@ -295,6 +295,8 @@ export default function MainPage({
                     onDelete={handleDeleteClick}
                     copiedId={copiedId}
                     activity={pendingActivity[article.id]}
+                    canUnpublish={canUnpublishArticle(article)}
+                    canDelete={canDeleteArticle(article)}
                   />
                 ))}
               </div>
@@ -318,6 +320,8 @@ export default function MainPage({
                     onDelete={handleDeleteClick}
                     copiedId={copiedId}
                     activity={pendingActivity[article.id]}
+                    canUnpublish={canUnpublishArticle(article)}
+                    canDelete={canDeleteArticle(article)}
                   />
                 ))}
               </div>
@@ -328,6 +332,18 @@ export default function MainPage({
             <div className="text-center py-12 text-gray-500">
               <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
               <p>No articles found</p>
+            </div>
+          )}
+
+          {hasMore && !searchQuery && !statusFilter && !categoryFilter && !loading && (drafts.length > 0 || published.length > 0) && (
+            <div className="mt-8 flex justify-center">
+              <button
+                type="button"
+                onClick={loadMore}
+                className="px-5 py-2 bg-white border border-gray-200 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+              >
+                Load More Articles
+              </button>
             </div>
           )}
 

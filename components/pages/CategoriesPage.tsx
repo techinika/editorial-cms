@@ -3,12 +3,9 @@
 import React, { useState, useEffect } from "react";
 import {
   Plus,
-  FileText,
   Search,
-  LogOut,
   Edit2,
   Trash2,
-  X,
   Check,
   AlertTriangle,
   Tag,
@@ -21,9 +18,9 @@ import {
   deleteCategory,
 } from "@/supabase/CRUD/queries";
 import { AuthResult } from "@/lib/auth";
-import Link from "next/link";
 import Modal from "@/components/Modal";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 
 interface CategoriesPageProps {
   user?: AuthResult;
@@ -132,51 +129,29 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <TopNavbar
-        title="Categories"
-        icon={<Tag className="text-white w-6 h-6" />}
-        user={user}
-        center={
-          <div className="relative group">
-            <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400 group-focus-within:text-[#3182ce]" />
+      <TopNavbar title="Categories" user={user} />
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={{
+            label: "Add Category",
+            onClick: () => setShowForm(true),
+          }}
+        />
+
+        <div className="mb-6">
+          <div className="relative max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
               placeholder="Search categories..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-gray-100 border-none rounded-lg py-2.5 pl-12 pr-4 focus:bg-white focus:ring-2 focus:ring-[#3182ce]/20 transition-all outline-none"
+              className="w-full bg-white border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-sm focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce] transition-all outline-none"
             />
           </div>
-        }
-      />
-
-      <main className="max-w-7xl mx-auto p-8">
-        <section className="mb-8">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-            Quick Actions
-          </h2>
-          <div className="flex flex-wrap gap-6">
-            <button
-              onClick={() => setShowForm(true)}
-              className="group text-left"
-            >
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Add Category</span>
-            </button>
-
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText
-                  className="w-12 h-12 text-[#3182ce]"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
-          </div>
-        </section>
+        </div>
 
         {/* Add/Edit Form */}
         {showForm && (

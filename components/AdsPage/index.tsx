@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { Plus, FileText, Image, LayoutGrid, Layers } from "lucide-react";
+import { LayoutGrid, Layers } from "lucide-react";
 import { BannerAd, BannerAdFormData, BannerType, BannerLocation } from "@/types/banner-ad";
 import { TopBanner, TopBannerFormData } from "@/types/top-banner";
 import {
@@ -9,7 +9,8 @@ import {
   getTopBanners, createTopBanner, updateTopBanner, deleteTopBanner,
 } from "@/supabase/CRUD/queries";
 import { AuthResult } from "@/lib/auth";
-import Link from "next/link";
+import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 import { useToast } from "@/components/Toast";
 import supabase from "@/supabase/supabase";
 import BannerAdsTab from "./BannerAdsTab";
@@ -214,70 +215,27 @@ export default function AdsPage({ user }: AdsPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <header className="flex items-center justify-between px-6 py-3 bg-white shadow-lg sticky top-0 z-10">
-        <div className="flex items-center gap-4">
-          <Link href="/" className="bg-[#3182ce] p-2 rounded-lg hover:bg-[#2c5282] transition-colors">
-            <FileText className="text-white w-6 h-6" />
-          </Link>
-          <h1 className="text-xl font-medium">Ad Management</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {user?.authenticated && user.user ? (
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-md">
-                {user.profilePicture ? (
-                  <img src={user.profilePicture} alt={user.user.user_metadata.full_name || "User"} className="w-6 h-6 rounded-full object-cover" />
-                ) : (
-                  <div className="w-6 h-6 rounded-full bg-[#3182ce] flex items-center justify-center text-white text-xs">
-                    {(user.user.user_metadata.full_name || user.user.email || "U").charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <span className="text-sm text-gray-700 font-medium">{user.user.user_metadata.full_name || user.user.email}</span>
-              </div>
-              <Link href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status`} className="px-4 py-2 text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors text-sm font-medium">Log Out</Link>
-            </div>
-          ) : (
-            <Link href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status?redirect=${typeof window !== "undefined" ? window.location.href : ""}`}
-              className="px-4 py-2 text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors text-sm font-medium">Log In</Link>
-          )}
-        </div>
-      </header>
+      <TopNavbar title="Ads & Banners" user={user} />
 
-      <main className="max-w-7xl mx-auto p-8">
-        <div className="flex items-center gap-4 mb-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={{
+            label: activeTab === "banner_ads" ? "Create New Ad" : "Create Top Banner",
+            onClick: handleAddNew,
+          }}
+        />
+
+        <div className="flex items-center gap-3 mb-6">
           <button onClick={() => setActiveTab("banner_ads")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors text-sm font-medium ${activeTab === "banner_ads" ? "bg-[#3182ce] text-white" : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"}`}>
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors text-sm font-medium ${activeTab === "banner_ads" ? "bg-[#3182ce] text-white" : "bg-white text-gray-700 border border-slate-200 hover:bg-gray-50"}`}>
             <LayoutGrid className="w-4 h-4" />Banner Ads
           </button>
           <button onClick={() => setActiveTab("top_banners")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors text-sm font-medium ${activeTab === "top_banners" ? "bg-[#3182ce] text-white" : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"}`}>
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors text-sm font-medium ${activeTab === "top_banners" ? "bg-[#3182ce] text-white" : "bg-white text-gray-700 border border-slate-200 hover:bg-gray-50"}`}>
             <Layers className="w-4 h-4" />Top Banners
           </button>
         </div>
-
-        <section className="mb-8">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">Quick Actions</h2>
-          <div className="flex flex-wrap gap-6">
-            <button onClick={handleAddNew} className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Plus className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">{activeTab === "banner_ads" ? "Create New Ad" : "Create Top Banner"}</span>
-            </button>
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
-            <Link href="/assets" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Image className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Assets</span>
-            </Link>
-          </div>
-        </section>
 
         {activeTab === "banner_ads" && (
           <BannerAdsTab

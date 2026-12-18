@@ -2,83 +2,122 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, User, LogOut } from "lucide-react";
-import { AuthResult } from "@/lib/auth";
+import { ChevronDown, LogOut, Settings, Shield } from "lucide-react";
+import {
+  AuthResult,
+  getAuthAccountUrl,
+  getAuthSignInUrl,
+  getAuthSignOutUrl,
+  isAdminRole,
+} from "@/lib/auth";
+import { ROLE_LABELS } from "@/lib/permissions";
 
 interface UserNavProps {
   user?: AuthResult;
 }
 
 export default function UserNav({ user }: UserNavProps) {
-  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [open, setOpen] = useState(false);
 
   if (!user?.authenticated || !user.user) {
     return (
-      <Link
-        href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status?redirect=${typeof window !== "undefined" ? window.location.href : ""}`}
-        className="flex items-center gap-2 px-3 py-2 text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors text-sm font-medium"
+      <a
+        href={getAuthSignInUrl()}
+        className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors whitespace-nowrap shrink-0"
       >
         Log In
-      </Link>
+      </a>
     );
   }
 
+  const displayName =
+    user.user.user_metadata?.full_name ||
+    user.user.email?.split("@")[0] ||
+    "User";
+  const initial = displayName.charAt(0).toUpperCase();
+  const isAdmin = isAdminRole(user);
+  const roleLabel = isAdmin
+    ? "Administrator"
+    : user.role
+      ? ROLE_LABELS[user.role]
+      : "Team Member";
+
   return (
-    <div className="relative z-50">
+    <div className="relative shrink-0">
       <button
-        onClick={() => setShowUserMenu(!showUserMenu)}
-        className="flex items-center gap-2 px-2 py-1.5 hover:bg-gray-100 rounded-md transition-colors"
-        title="Click for options"
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
+        aria-expanded={open}
+        aria-haspopup="menu"
       >
         {user.profilePicture ? (
           <img
             src={user.profilePicture}
-            alt={user.user.user_metadata.full_name || "User"}
-            className="w-8 h-8 rounded-full object-cover"
+            alt={displayName}
+            className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
           />
         ) : (
-          <div className="w-8 h-8 rounded-full bg-[#3182ce] flex items-center justify-center text-white text-sm font-medium">
-            {(user.user.user_metadata.full_name || user.user.email || "U")
-              .charAt(0)
-              .toUpperCase()}
+          <div className="w-7 h-7 rounded-full bg-[#3182ce] flex items-center justify-center text-white text-xs font-semibold shrink-0">
+            {initial}
           </div>
         )}
-        <ChevronDown className="w-4 h-4 text-gray-400 hidden md:block" />
+        <span className="hidden sm:inline text-sm font-medium text-slate-700 max-w-[140px] truncate">
+          {displayName}
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
       </button>
 
-      {showUserMenu && (
+      {open && (
         <>
           <div
-            className="fixed inset-0 z-10"
-            onClick={() => setShowUserMenu(false)}
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-20">
-            {user.isAdmin && (
-              <div className="px-3 py-1 border-b border-gray-100">
-                <span className="text-xs text-[#3182ce] font-medium">
-                  Admin
-                </span>
-              </div>
-            )}
-            <div className="px-3 py-1 text-xs text-gray-500 truncate border-b border-gray-100">
-              {user.user.email}
+          <div
+            role="menu"
+            className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-lg shadow-lg border border-slate-200 py-1.5 z-50"
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-100">
+              <p className="text-sm font-medium text-slate-900 truncate">
+                {displayName}
+              </p>
+              <p className="text-xs text-slate-500 truncate">
+                {user.user.email}
+              </p>
+              <p className="text-xs text-slate-400 mt-0.5">{roleLabel}</p>
             </div>
-            <Link
-              href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status`}
-              className="w-full flex items-center gap-2 px-3 py-2 text-gray-700 hover:bg-gray-100 transition-colors"
-              onClick={() => setShowUserMenu(false)}
+
+            {isAdmin && (
+              <Link
+                href="/authors"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <Shield className="w-4 h-4 text-slate-500" />
+                <span>Roles &amp; Permissions</span>
+              </Link>
+            )}
+
+            <a
+              href={getAuthAccountUrl()}
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
             >
-              <User className="w-4 h-4" />
-              <span className="text-sm">Account Settings</span>
-            </Link>
-            <Link
-              href={`${process.env.NEXT_PUBLIC_AUTH_URL}/signout?redirect=${typeof window !== "undefined" ? window.location.origin : ""}`}
-              className="w-full flex items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-50 transition-colors"
-              onClick={() => setShowUserMenu(false)}
+              <Settings className="w-4 h-4 text-slate-500" />
+              <span>Account Settings</span>
+            </a>
+
+            <div className="my-1 border-t border-slate-100" />
+
+            <a
+              href={getAuthSignOutUrl()}
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
             >
               <LogOut className="w-4 h-4" />
-              <span className="text-sm">Logout</span>
-            </Link>
+              <span>Sign Out</span>
+            </a>
           </div>
         </>
       )}

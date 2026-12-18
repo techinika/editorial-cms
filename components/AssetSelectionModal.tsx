@@ -20,12 +20,14 @@ import {
 } from "@/supabase/CRUD/queries";
 import { useToast } from "@/components/Toast";
 
+import { AuthResult, hasPermission } from "@/lib/auth";
+
 interface AssetSelectionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (asset: Asset, field?: "thumbnail" | "content") => void;
   currentAssetId?: string | null;
-  user?: { id?: string; isAdmin?: boolean };
+  user?: AuthResult | { id?: string; isAdmin?: boolean };
   filterType?: AssetType;
 }
 
@@ -58,13 +60,26 @@ export default function AssetSelectionModal({
     }
   }, [isOpen, typeFilter]);
 
+  const resolveUserContext = () => {
+    if (!user) return { userId: undefined, canManageAll: false };
+    if ("authenticated" in user) {
+      return {
+        userId: user.user?.id,
+        canManageAll: hasPermission(user, "assets.manage_all"),
+      };
+    }
+    return {
+      userId: user.id,
+      canManageAll: Boolean(user.isAdmin),
+    };
+  };
+
   const loadAssets = async () => {
     setLoading(true);
-    const userId = user?.id;
-    const isAdmin = user?.isAdmin || false;
+    const { userId, canManageAll } = resolveUserContext();
     const data = typeFilter
-      ? await getAssetsByType(typeFilter, 0, 20, userId, isAdmin)
-      : await getAssets(0, 20, userId, isAdmin);
+      ? await getAssetsByType(typeFilter, 0, 20, userId, canManageAll)
+      : await getAssets(0, 20, userId, canManageAll);
     setAssets(data);
     setHasMore(data.length === 20);
     setPage(1);
@@ -74,11 +89,10 @@ export default function AssetSelectionModal({
   const loadMore = async () => {
     if (loading || !hasMore) return;
     setLoading(true);
-    const userId = user?.id;
-    const isAdmin = user?.isAdmin || false;
+    const { userId, canManageAll } = resolveUserContext();
     const newAssets = typeFilter
-      ? await getAssetsByType(typeFilter, page, 20, userId, isAdmin)
-      : await getAssets(page, 20, userId, isAdmin);
+      ? await getAssetsByType(typeFilter, page, 20, userId, canManageAll)
+      : await getAssets(page, 20, userId, canManageAll);
     setAssets((prev) => [...prev, ...newAssets]);
     setPage((prev) => prev + 1);
     setHasMore(newAssets.length === 20);
@@ -92,9 +106,8 @@ export default function AssetSelectionModal({
       return;
     }
     setLoading(true);
-    const userId = user?.id;
-    const isAdmin = user?.isAdmin || false;
-    const results = await searchAssets(query, userId, isAdmin);
+    const { userId, canManageAll } = resolveUserContext();
+    const results = await searchAssets(query, userId, canManageAll);
     setAssets(results);
     setLoading(false);
   }, [user]);
@@ -135,7 +148,7 @@ export default function AssetSelectionModal({
           body: JSON.stringify({
             file: reader.result,
             fileName: selectedFile.name,
-            userId: user?.id,
+            userId: resolveUserContext().userId,
             fileType: uploadType,
             folder: "/assets",
           }),

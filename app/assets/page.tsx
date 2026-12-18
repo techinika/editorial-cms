@@ -1,9 +1,9 @@
 import AssetsPage from "@/components/pages/AssetsPage";
-import { checkAuthStatusServer, requireAuthor } from "@/lib/auth-server";
+import { checkAuthStatusServer, requireEditor } from "@/lib/auth-server";
 
 export default async function Assets() {
   const authResult = await checkAuthStatusServer();
-  requireAuthor(authResult);
+  await requireEditor(authResult, "/assets");
 
   return <AssetsPage user={authResult} />;
 }

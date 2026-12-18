@@ -109,13 +109,14 @@ export const getAllAuthorsWithRoles = async (
 
 export const getAllAuthors = async (
   search?: string,
-  limit = 20,
+  limit = 50,
 ): Promise<Array<{ id: string; name: string; image_url: string | null }>> => {
   try {
     let query = getSupabase()
       .from("authors")
       .select("id, name, image_url")
-      .eq("role", "author")
+      .in("role", ["author", "manager"])
+      .eq("active", true)
       .order("name", { ascending: true })
       .limit(limit);
 

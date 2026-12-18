@@ -3,7 +3,11 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
-import { generateSlug } from "@/lib/content-parser";
+import {
+  generateSlug,
+  isSafeHttpOrRelativeUrl,
+  sanitizeHtml,
+} from "@/lib/content-parser";
 import { createEvent, getAllAuthorsWithRoles } from "@/supabase/CRUD/queries";
 import { EventFormat, EventStatus } from "@/types/event";
 
@@ -62,6 +66,25 @@ export function useEventForm() {
     }
     if (!validateDates()) return;
 
+    let validatedExternalLink: string | null = null;
+    if (registrationType === "platform") {
+      validatedExternalLink = "register";
+    } else if (registrationType === "external" && externalLink.trim()) {
+      const trimmedLink = externalLink.trim();
+      if (
+        !trimmedLink.startsWith("http://") &&
+        !trimmedLink.startsWith("https://")
+      ) {
+        showToast("error", "External link must start with http:// or https://");
+        return;
+      }
+      if (!isSafeHttpOrRelativeUrl(trimmedLink, false)) {
+        showToast("error", "Please enter a valid external URL");
+        return;
+      }
+      validatedExternalLink = trimmedLink;
+    }
+
     setIsSaving(true);
     try {
       const slug =
@@ -78,14 +101,11 @@ export function useEventForm() {
         start_date: startDate ? new Date(startDate).toISOString() : null,
         end_date: endDate ? new Date(endDate).toISOString() : null,
         seo_description: seoDescription.trim() || null,
-        full_description: fullDescription.trim() || null,
+        full_description: fullDescription.trim()
+          ? sanitizeHtml(fullDescription.trim())
+          : null,
         tags: tags.trim() || null,
-        external_link:
-          registrationType === "platform"
-            ? "register"
-            : registrationType === "external"
-              ? externalLink.trim() || null
-              : null,
+        external_link: validatedExternalLink,
         organizer_id: organizer?.id || null,
         contact_person_id: contactPersonId || null,
         is_featured: isFeatured,

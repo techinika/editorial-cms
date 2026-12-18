@@ -9,7 +9,7 @@ import {
   getArticlesByDateRange,
 } from "@/supabase/CRUD/queries";
 import { JoinedArticle } from "@/types/article";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 
 type Period = "day" | "week" | "month" | "year";
 
@@ -78,8 +78,8 @@ export default function PeriodStatsSection({ user, onFilteredArticles }: PeriodS
 
   const loadStats = async () => {
     if (!user?.user?.id) return;
-    const isAdmin = user?.isAdmin;
-    const data = await getArticleCountByPeriod(isAdmin ? null : user.user.id, selectedPeriod);
+    const canViewAll = hasPermission(user, "analytics.view_all");
+    const data = await getArticleCountByPeriod(canViewAll ? null : user.user.id, selectedPeriod);
     setPeriodStats(data);
   };
 
@@ -87,9 +87,9 @@ export default function PeriodStatsSection({ user, onFilteredArticles }: PeriodS
     if (!user?.user?.id) return;
     setLoading(true);
     try {
-      const isAdmin = user?.isAdmin;
+      const canViewAll = hasPermission(user, "analytics.view_all");
       const { start, end } = computeRange(selectedDate, selectedPeriod);
-      const articles = await getArticlesByDateRange(start, end, isAdmin ? null : user.user.id);
+      const articles = await getArticlesByDateRange(start, end, canViewAll ? null : user.user.id);
       setFilteredArticles(articles);
       onFilteredArticles?.(articles);
     } finally {

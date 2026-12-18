@@ -19,7 +19,7 @@ import {
 import NextLink from "next/link";
 import { ArticleFeedback, ArticleContributor, JoinedArticle } from "@/types/article";
 import { AuthResult } from "@/lib/auth";
-import { blocksToHtml } from "@/lib/content-parser";
+import { blocksToHtml, sanitizeHtml } from "@/lib/content-parser";
 import ConfirmModal from "@/components/ConfirmModal";
 import AssetSelectionModal from "@/components/AssetSelectionModal";
 import UserNav from "@/components/UserNav";
@@ -94,10 +94,10 @@ export default function ArticleEditor({
   return (
     <div className="flex flex-col h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/30">
       {/* HEADER */}
-      <header className="flex items-center justify-between px-6 py-3 bg-white/80 backdrop-blur-sm border-b border-gray-200/60 shadow-sm">
+      <header className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-4">
-          <NextLink href="/" className="p-2 hover:bg-gray-100 rounded-md transition-colors group">
-            <ArrowLeft className="w-5 h-5 text-gray-500 group-hover:text-gray-700" />
+          <NextLink href="/" className="p-2 hover:bg-slate-100 rounded-md transition-colors group">
+            <ArrowLeft className="w-5 h-5 text-slate-500 group-hover:text-slate-700" />
           </NextLink>
           <div className="flex flex-col">
             {editor.isOwner ? (
@@ -191,15 +191,21 @@ export default function ArticleEditor({
                 className="p-2 text-gray-600 hover:bg-gray-100 rounded-md transition-colors disabled:opacity-50" title="Save Draft">
                 {editor.isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               </button>
-              <button
-                onClick={editor.isPublished ? editor.handleUpdateCheck : editor.handlePublishCheck}
-                disabled={editor.isSaving}
-                className={`p-2 rounded-md transition-all duration-200 ${editor.isPublished ? "bg-green-100 text-green-700 hover:bg-green-200" : "bg-[#3182ce] hover:bg-[#2c5282] text-white"} disabled:opacity-70`}
-                title={editor.isPublished ? "Update" : "Publish"}
-                style={editor.isPublished ? {} : { backgroundColor: PRIMARY_COLOR }}
-              >
-                {editor.isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : editor.isPublished ? <Check className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-              </button>
+              {editor.canPublish ? (
+                <button
+                  onClick={editor.isPublished ? editor.handleUpdateCheck : editor.handlePublishCheck}
+                  disabled={editor.isSaving}
+                  className={`p-2 rounded-md transition-all duration-200 ${editor.isPublished ? "bg-green-100 text-green-700 hover:bg-green-200" : "bg-[#3182ce] hover:bg-[#2c5282] text-white"} disabled:opacity-70`}
+                  title={editor.isPublished ? "Update" : "Publish"}
+                  style={editor.isPublished ? {} : { backgroundColor: PRIMARY_COLOR }}
+                >
+                  {editor.isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : editor.isPublished ? <Check className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-md">
+                  Draft-only
+                </span>
+              )}
             </>
           )}
 
@@ -265,9 +271,10 @@ export default function ArticleEditor({
                 <div
                   className="prose prose-lg max-w-none"
                   dangerouslySetInnerHTML={{
-                    __html: editor.articleFormat === "blocks" && editor.parsedBlocks.length > 0
-                      ? blocksToHtml(editor.parsedBlocks, {})
-                      : editor.editor?.getHTML() || ""
+                    __html:
+                      editor.articleFormat === "blocks" && editor.parsedBlocks.length > 0
+                        ? blocksToHtml(editor.parsedBlocks, {})
+                        : sanitizeHtml(editor.editor?.getHTML() || ""),
                   }}
                 />
               </div>
@@ -293,6 +300,7 @@ export default function ArticleEditor({
             setNewComment={editor.setNewComment}
             isSubmittingComment={editor.isSubmittingComment}
             isOwner={editor.isOwner}
+            canReview={editor.canReviewFeedback}
             isGeneratingAI={editor.isGeneratingAI}
             handleSubmitComment={editor.handleSubmitComment}
             handleGenerateAIFeedback={editor.handleGenerateAIFeedback}

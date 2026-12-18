@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 
 const UPLOADS_WORKER_URL = (
-  process.env.NEXT_PUBLIC_UPLOADS_WORKER_URL || "http://localhost:8788"
+  process.env.NEXT_PUBLIC_UPLOADS_WORKER_URL || "http://localhost:8790"
 ).replace(/\/+$/, "");
 
 /** PostgREST body limits and R2 puts both make oversized images pointless here. */
@@ -46,8 +50,12 @@ function safeUrl(value: unknown): string | null {
  */
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(auth)) {
+    if (!hasServerPermission(auth, "videos.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -106,6 +114,7 @@ export async function POST(request: NextRequest) {
         fileName: name,
         folder: "/video-thumbnails",
       }),
+      signal: AbortSignal.timeout(20000),
     });
 
     const rawText = await uploadRes.text();

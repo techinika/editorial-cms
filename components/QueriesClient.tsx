@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import {
-  FileText,
   Search,
   Trash2,
   Loader2,
@@ -12,17 +11,20 @@ import {
   AlertCircle,
   Mail,
   RefreshCw,
-  Image,
-  BarChart3,
 } from "lucide-react";
 import Modal from "@/components/Modal";
+import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
+import { getQueries } from "@/supabase/CRUD/queries";
 import {
-  getQueries,
-  updateQueryFeedback,
-  deleteQuery,
-} from "@/supabase/CRUD/queries";
+  updateQueryFeedbackAction,
+  deleteQueryAction,
+} from "@/app/actions/queries";
 import { Query } from "@/types/query";
-import { AuthResult } from "@/lib/auth";
+import {
+  AuthResult,
+  hasPermission,
+} from "@/lib/auth";
 import { useToast } from "@/components/Toast";
 import Link from "next/link";
 import supabase from "@/supabase/supabase";
@@ -61,8 +63,10 @@ export default function QueriesClient({ user }: QueriesClientProps) {
     }
   };
 
+  const canManageQueries = hasPermission(user, "queries.manage");
+
   useEffect(() => {
-    if (!user?.isAdmin) return;
+    if (!canManageQueries) return;
 
     const channel = supabase
       .channel("queries_changes")
@@ -78,7 +82,7 @@ export default function QueriesClient({ user }: QueriesClientProps) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.isAdmin]);
+  }, [user]);
 
   const filteredQueries = queries.filter((q: any) => {
     if (filter !== "all" && q.feedback !== filter) return false;
@@ -99,12 +103,14 @@ export default function QueriesClient({ user }: QueriesClientProps) {
   const handleUpdateFeedback = async (id: number, feedback: string) => {
     setUpdatingId(id);
     try {
-      const result = await updateQueryFeedback(id, feedback);
+      const result = await updateQueryFeedbackAction(id, feedback);
       if (result) {
         setQueries((prev) =>
           prev.map((q) => (q.id === id ? { ...q, feedback } : q)),
         );
         showToast("success", "Status updated successfully!");
+      } else {
+        showToast("error", "Failed to update status");
       }
     } catch (error) {
       console.error("Error updating feedback:", error);
@@ -124,10 +130,12 @@ export default function QueriesClient({ user }: QueriesClientProps) {
 
     setDeleteLoading(true);
     try {
-      const success = await deleteQuery(deletingQuery.id);
+      const success = await deleteQueryAction(deletingQuery.id);
       if (success) {
         setQueries((prev) => prev.filter((q) => q.id !== deletingQuery.id));
         showToast("success", "Query deleted successfully!");
+      } else {
+        showToast("error", "Failed to delete query");
       }
     } catch (error) {
       console.error("Error deleting query:", error);
@@ -139,7 +147,7 @@ export default function QueriesClient({ user }: QueriesClientProps) {
     }
   };
 
-  if (!user?.isAdmin) {
+  if (!canManageQueries) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
@@ -148,7 +156,7 @@ export default function QueriesClient({ user }: QueriesClientProps) {
             Access Denied
           </h1>
           <p className="text-gray-600 mb-4">
-            You need admin privileges to access this page.
+            You do not have permission to manage contact queries.
           </p>
           <Link href="/" className="text-[#3182ce] hover:underline">
             Go back home
@@ -160,100 +168,10 @@ export default function QueriesClient({ user }: QueriesClientProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <header className="flex items-center justify-between px-6 py-3 bg-white shadow-lg sticky top-0 z-10">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/"
-            className="bg-[#3182ce] p-2 rounded-lg hover:bg-[#2c5282] transition-colors"
-          >
-            <FileText className="text-white w-6 h-6" />
-          </Link>
-          <h1 className="text-xl font-medium">Contact Queries</h1>
-        </div>
+      <TopNavbar title="Contact Queries" user={user} />
 
-        <div className="flex items-center gap-2">
-          {user?.authenticated && user.user ? (
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-md">
-                {user.profilePicture ? (
-                  <img
-                    src={user.profilePicture}
-                    alt={user.user.user_metadata.full_name || "User"}
-                    className="w-6 h-6 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="w-6 h-6 rounded-full bg-[#3182ce] flex items-center justify-center text-white text-xs">
-                    {(
-                      user.user.user_metadata.full_name ||
-                      user.user.email ||
-                      "U"
-                    )
-                      .charAt(0)
-                      .toUpperCase()}
-                  </div>
-                )}
-                <span className="text-sm text-gray-700 font-medium">
-                  {user.user.user_metadata.full_name || user.user.email}
-                </span>
-                {user.isAdmin && (
-                  <span className="text-xs text-[#3182ce] bg-[#3182ce]/10 px-1.5 py-0.5 rounded">
-                    Admin
-                  </span>
-                )}
-              </div>
-              <Link
-                href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status`}
-                className="p-2 text-gray-500 hover:text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors"
-                title="Account Settings"
-              >
-                <AlertCircle className="w-5 h-5" />
-              </Link>
-            </div>
-          ) : (
-            <Link
-              href={`${process.env.NEXT_PUBLIC_AUTH_URL}/status?redirect=${typeof window !== "undefined" ? window.location.href : ""}`}
-              className="px-4 py-2 text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors text-sm font-medium"
-            >
-              Log In
-            </Link>
-          )}
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto p-8">
-        <section className="mb-8">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-            Quick Actions
-          </h2>
-          <div className="flex flex-wrap gap-6">
-            <Link href="/" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <FileText
-                  className="w-12 h-12 text-[#3182ce]"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <span className="text-sm font-medium">Articles</span>
-            </Link>
-
-            <Link href="/assets" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <Image className="w-12 h-12 text-[#3182ce]" strokeWidth={1.5} />
-              </div>
-              <span className="text-sm font-medium">Assets</span>
-            </Link>
-
-            <Link href="/stats" className="group text-left">
-              <div className="w-40 h-32 bg-white border border-gray-200 rounded-lg flex items-center justify-center hover:border-[#3182ce] transition-all shadow-sm group-hover:shadow-md mb-2">
-                <BarChart3
-                  className="w-12 h-12 text-[#3182ce]"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <span className="text-sm font-medium">Stats</span>
-            </Link>
-          </div>
-        </section>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar user={user} />
 
         <div className="flex items-center gap-4 justify-between flex-wrap mb-6">
           <div className="flex items-center gap-4 flex-wrap">

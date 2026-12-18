@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { getArticleById } from "@/supabase/CRUD/queries";
 import { getSupabaseAdminClient } from "@/supabase/supabase";
 import { CompanySuggestion } from "@/types/article-company";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 
 const AI_WORKER_URL = (
   process.env.NEXT_PUBLIC_AI_WORKER_URL || "http://localhost:8788"
@@ -11,18 +15,24 @@ const AI_WORKER_URL = (
 const CHUNK_SIZE = 50;
 const MAX_COMPANIES = 300;
 const MIN_CONFIDENCE = 40;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(auth)) {
+    if (!hasServerPermission(auth, "matches.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const { articleId } = await request.json();
 
-    if (!articleId) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    if (!articleId || typeof articleId !== "string" || !UUID_RE.test(articleId)) {
+      return NextResponse.json({ error: "Invalid articleId" }, { status: 400 });
     }
 
     const article = await getArticleById(articleId);

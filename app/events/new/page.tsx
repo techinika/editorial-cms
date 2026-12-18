@@ -1,9 +1,9 @@
 import EventFormPage from "@/components/pages/EventFormPage";
-import { checkAuthStatusServer, requireAuthor } from "@/lib/auth-server";
+import { checkAuthStatusServer, requirePermission } from "@/lib/auth-server";
 
 export default async function NewEvent() {
   const authResult = await checkAuthStatusServer();
-  requireAuthor(authResult);
+  await requirePermission(authResult, "events.create", "/events/new");
 
   return <EventFormPage user={authResult} />;
 }

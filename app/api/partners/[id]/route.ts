@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAdminOnly } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 import {
   deletePartner,
   getPartnerById,
@@ -12,7 +16,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "partners.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -31,8 +35,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
 /** Update a partner. Admin-only. */
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "partners.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -67,10 +75,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
  * ON DELETE SET NULL foreign key. Deactivate instead of deleting when the
  * history of what we published for someone still matters.
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(request: NextRequest, { params }: Params) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "partners.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

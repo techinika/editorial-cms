@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/supabase/supabase";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 
 const AI_WORKER_URL = (
   process.env.NEXT_PUBLIC_AI_WORKER_URL || "http://localhost:8788"
@@ -21,10 +25,14 @@ interface BatchPair {
   reason: string;
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(auth)) {
+    if (!hasServerPermission(auth, "matches.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

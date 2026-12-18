@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+} from "@/lib/auth-server";
 import { extractProviderId } from "@/lib/video";
 import type { VideoProvider } from "@/types/video";
 import { fetchVideoOEmbed, describeOEmbed } from "@/lib/video-oembed";
@@ -35,8 +39,12 @@ FIELD REQUIREMENTS
 
 export async function POST(request: Request) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAuthorizedEditor(auth)) {
+    if (!hasServerPermission(auth, "videos.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -103,12 +111,13 @@ export async function POST(request: Request) {
         "X-API-Key": process.env.WORKER_API_KEY || "",
       },
       body: JSON.stringify({
-        prompt: `Write the metadata for this Techinika TV video.\n\n${context}`,
+        prompt: `Write the metadata for this Techinika TV video.\n\n${context.slice(0, 12000)}`,
         type: "video",
         system: VIDEO_DETAILS_SYSTEM,
         json: true,
         temperature: 0.6,
       }),
+      signal: AbortSignal.timeout(30000),
     });
 
     const aiData = await aiRes.json().catch(() => ({}));

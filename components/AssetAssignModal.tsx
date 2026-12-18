@@ -6,7 +6,7 @@ import Modal from "@/components/Modal";
 import { Asset, AssetType } from "@/types/asset";
 import { getAllArticles, getAllAuthors, updateArticleThumbnail, updateAuthorImageRef } from "@/supabase/CRUD/queries";
 import { useToast } from "@/components/Toast";
-import { AuthResult } from "@/lib/auth";
+import { AuthResult, hasPermission } from "@/lib/auth";
 
 interface AssetAssignModalProps {
   isOpen: boolean;
@@ -17,7 +17,7 @@ interface AssetAssignModalProps {
 
 export default function AssetAssignModal({ isOpen, onClose, asset, user }: AssetAssignModalProps) {
   const { showToast } = useToast();
-  const isAdmin = user?.isAdmin || false;
+  const isAdmin = hasPermission(user, "assets.manage_all");
   const currentUserId = user?.user?.id;
   const [assignType, setAssignType] = useState<"article" | "author">("article");
   const [search, setSearch] = useState("");

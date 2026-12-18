@@ -1,9 +1,9 @@
 import AdsPage from "@/components/AdsPage";
-import { checkAuthStatusServer, requireAuthor } from "@/lib/auth-server";
+import { checkAuthStatusServer, requirePermission } from "@/lib/auth-server";
 
 export default async function Ads() {
   const authResult = await checkAuthStatusServer();
-  requireAuthor(authResult);
+  await requirePermission(authResult, "ads.manage", "/ads");
 
   return <AdsPage user={authResult} />;
 }

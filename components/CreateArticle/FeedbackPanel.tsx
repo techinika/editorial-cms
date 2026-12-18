@@ -17,6 +17,7 @@ interface FeedbackPanelProps {
   setNewComment: (value: string) => void;
   isSubmittingComment: boolean;
   isOwner: boolean;
+  canReview?: boolean;
   isGeneratingAI: boolean;
   handleSubmitComment: () => void;
   handleGenerateAIFeedback: () => void;
@@ -30,6 +31,7 @@ export default function FeedbackPanel({
   setNewComment,
   isSubmittingComment,
   isOwner,
+  canReview = false,
   isGeneratingAI,
   handleSubmitComment,
   handleGenerateAIFeedback,
@@ -73,7 +75,7 @@ export default function FeedbackPanel({
             )}
             Submit
           </button>
-          {isOwner && (
+          {(isOwner || canReview) && (
             <button
               onClick={handleGenerateAIFeedback}
               disabled={isGeneratingAI}
@@ -143,7 +145,7 @@ export default function FeedbackPanel({
                       <span className="text-xs text-gray-400">
                         {new Date(item.created_at).toLocaleDateString()}
                       </span>
-                      {isOwner && !item.resolved && (
+                      {(isOwner || canReview) && !item.resolved && (
                         <button
                           onClick={() => handleResolveFeedback(item.id)}
                           className="text-xs flex items-center gap-1 text-green-600 hover:text-green-700"

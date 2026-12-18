@@ -1,16 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import {
-  Link2,
-  ArrowLeft,
   Sparkles,
   Loader2,
   Plus,
   Building2,
 } from "lucide-react";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
 import CompanySearchInput from "@/components/companies/CompanySearchInput";
 import ArticleSelector from "@/components/article-matches/ArticleSelector";
 import ExistingMatches from "@/components/article-matches/ExistingMatches";
@@ -167,22 +165,12 @@ export default function ArticleMatchesPage({ user }: ArticleMatchesPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <TopNavbar
-        title="Article Matches"
-        icon={<Link2 className="text-white w-6 h-6" />}
-        user={user}
-      />
+      <TopNavbar title="Article Matches" user={user} />
 
-      <main className="max-w-3xl mx-auto p-8">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 mb-6"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Dashboard
-        </Link>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar user={user} />
 
-        <div className="space-y-6">
+        <div className="max-w-3xl space-y-6">
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-1">Select an Article</h2>
             <p className="text-xs text-gray-500 mb-4">

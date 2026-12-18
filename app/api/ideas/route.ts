@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer, isAdminOnly } from "@/lib/auth-server";
+import {
+  assertSameOrigin,
+  checkAuthStatusServer,
+  hasServerPermission,
+  isAuthorizedEditor,
+} from "@/lib/auth-server";
 import {
   createIdea,
   getAssignableAuthors,
@@ -37,12 +42,15 @@ export async function GET(request: NextRequest) {
     if (!auth.authenticated || !auth.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!isAuthorizedEditor(auth)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
-    const isAdmin = isAdminOnly(auth);
+    const canManageIdeas = hasServerPermission(auth, "ideas.manage");
     const { searchParams } = request.nextUrl;
 
     if (searchParams.get("meta") === "1") {
-      if (!isAdmin) {
+      if (!canManageIdeas) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       const [authors, partners] = await Promise.all([
@@ -62,10 +70,10 @@ export async function GET(request: NextRequest) {
       search: searchParams.get("search") || undefined,
       // An author is pinned to their own ideas. An admin may filter, but only
       // when they actually pass the parameter.
-      assignedTo: isAdmin
+      assignedTo: canManageIdeas
         ? searchParams.get("assignedTo") || undefined
         : auth.user.id,
-      unassignedOnly: isAdmin && searchParams.get("unassigned") === "1",
+      unassignedOnly: canManageIdeas && searchParams.get("unassigned") === "1",
       page: Number(searchParams.get("page")) || 1,
       pageSize: Math.min(Number(searchParams.get("pageSize")) || 100, 200),
     });
@@ -79,8 +87,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const auth = await checkAuthStatusServer();
-    if (!isAdminOnly(auth)) {
+    if (!hasServerPermission(auth, "ideas.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

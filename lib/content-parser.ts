@@ -1,5 +1,5 @@
 import type { Block, TOCEntry } from "@/types/article";
-import xss from "xss";
+import xss, { safeAttrValue } from "xss";
 
 export type { Block, TOCEntry };
 
@@ -14,6 +14,33 @@ export const generateBlockId = (): string => {
   return `block_${crypto.randomUUID()}`;
 };
 
+const SAFE_URL_PROTOCOLS = new Set(["http:", "https:"]);
+
+export function isSafeHttpOrRelativeUrl(
+  raw: string,
+  allowHash: boolean = false,
+): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
+  if (allowHash && trimmed.startsWith("#")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return SAFE_URL_PROTOCOLS.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 const XSS_OPTIONS = {
   whiteList: {
     p: [],
@@ -25,18 +52,18 @@ const XSS_OPTIONS = {
     a: ["href", "target", "rel"],
     img: ["src", "alt", "class", "data-asset-id", "width", "height"],
     video: ["src", "class", "data-asset-id", "controls", "width", "height"],
-    h1: [],
-    h2: [],
-    h3: [],
-    h4: [],
-    h5: [],
-    h6: [],
+    h1: ["id"],
+    h2: ["id"],
+    h3: ["id"],
+    h4: ["id"],
+    h5: ["id"],
+    h6: ["id"],
     ul: [],
     ol: [],
     li: [],
     blockquote: [],
     pre: [],
-    code: [],
+    code: ["class"],
     span: ["class"],
     div: ["class"],
     figure: [],
@@ -44,6 +71,33 @@ const XSS_OPTIONS = {
   },
   stripIgnoreTag: true,
   stripIgnoreTagBody: ["script", "style"],
+  safeAttrValue(
+    tag: string,
+    name: string,
+    value: string,
+    cssFilter: Parameters<typeof safeAttrValue>[3],
+  ) {
+    if (tag === "a" && name === "href") {
+      return isSafeHttpOrRelativeUrl(value, true)
+        ? safeAttrValue(tag, name, value, cssFilter)
+        : "";
+    }
+    if ((tag === "img" || tag === "video") && name === "src") {
+      return isSafeHttpOrRelativeUrl(value, false)
+        ? safeAttrValue(tag, name, value, cssFilter)
+        : "";
+    }
+    if (tag === "a" && name === "target") {
+      return value === "_blank" ? "_blank" : "";
+    }
+    return safeAttrValue(tag, name, value, cssFilter);
+  },
+  onTagAttr(tag: string, name: string, value: string, isWhiteAttr: boolean) {
+    if (tag === "a" && name === "target" && value === "_blank" && isWhiteAttr) {
+      return 'target="_blank" rel="noopener noreferrer"';
+    }
+    return undefined;
+  },
 };
 
 export const sanitizeHtml = (html: string): string => {
@@ -206,32 +260,44 @@ export const blocksToHtml = (blocks: Block[], assetUrlMap?: Record<string, strin
   const raw = blocks
     .map((block) => {
       switch (block.type) {
-        case "heading":
-          return `<h${block.level}>${block.content}</h${block.level}>`;
+        case "heading": {
+          const level = Math.min(6, Math.max(1, Number(block.level) || 2));
+          return `<h${level}>${block.content}</h${level}>`;
+        }
         case "image": {
           const imageUrl = block.url || (block.assetId && assetUrlMap ? assetUrlMap[block.assetId] : "");
-          const imgAttrs = block.assetId ? ` data-asset-id="${block.assetId}"` : "";
-          return `<img src="${imageUrl}" alt="${block.content}"${imgAttrs} />`;
+          const safeSrc = isSafeHttpOrRelativeUrl(imageUrl, false) ? escapeAttr(imageUrl) : "";
+          const safeAlt = escapeAttr(block.content || "");
+          const imgAttrs = block.assetId ? ` data-asset-id="${escapeAttr(block.assetId)}"` : "";
+          return safeSrc ? `<img src="${safeSrc}" alt="${safeAlt}"${imgAttrs} />` : "";
         }
         case "code":
-          return `<pre><code class="language-${block.language}">${block.content}</code></pre>`;
+          return `<pre><code class="language-${escapeAttr(block.language || "")}">${block.content}</code></pre>`;
         case "quote":
           return `<blockquote>${block.content}</blockquote>`;
         case "list": {
           try {
             const { ordered, items } = JSON.parse(block.content);
             const tag = ordered ? "ol" : "ul";
-            const listItems = items.map((item: string) => `<li>${item}</li>`).join("");
+            const listItems = (items as string[]).map((item: string) => `<li>${item}</li>`).join("");
             return `<${tag}>${listItems}</${tag}>`;
           } catch {
             return "";
           }
         }
-        case "link":
-          return `<a href="${block.href}" class="text-[#3182ce] underline hover:text-[#2c5282]">${block.content}</a>`;
+        case "link": {
+          const safeHref = isSafeHttpOrRelativeUrl(block.href || "", true)
+            ? escapeAttr(block.href || "")
+            : "#";
+          return `<a href="${safeHref}" class="text-[#3182ce] underline hover:text-[#2c5282]">${block.content}</a>`;
+        }
         case "video": {
           const videoUrl = block.url || (block.assetId && assetUrlMap ? assetUrlMap[block.assetId] : "");
-          return `<video controls class="rounded-md max-w-full h-auto" src="${videoUrl}" ${block.assetId ? `data-asset-id="${block.assetId}"` : ""}></video>`;
+          const safeSrc = isSafeHttpOrRelativeUrl(videoUrl, false) ? escapeAttr(videoUrl) : "";
+          const vidAttrs = block.assetId ? ` data-asset-id="${escapeAttr(block.assetId)}"` : "";
+          return safeSrc
+            ? `<video controls class="rounded-md max-w-full h-auto" src="${safeSrc}"${vidAttrs}></video>`
+            : "";
         }
         case "paragraph":
         default:

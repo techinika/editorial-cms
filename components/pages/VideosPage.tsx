@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Play, Plus, Search, Video as VideoIcon } from "lucide-react";
+import { AlertTriangle, Play, Plus, Search } from "lucide-react";
 import TopNavbar from "@/components/TopNavbar";
+import QuickActionsBar from "@/components/QuickActionsBar";
+import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/components/Toast";
 import VideoForm from "@/components/videos/VideoForm";
 import VideoListRow from "@/components/videos/VideoListRow";
@@ -39,6 +41,7 @@ export default function VideosPage({ user }: VideosPageProps) {
   const [editing, setEditing] = useState<VideoWithCategory | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingVideo, setDeletingVideo] = useState<VideoWithCategory | null>(null);
 
   const loadCategories = useCallback(async () => {
     try {
@@ -114,24 +117,22 @@ export default function VideosPage({ user }: VideosPageProps) {
     closeForm
   );
 
-  const handleDelete = async (video: VideoWithCategory) => {
-    if (
-      !window.confirm(
-        `Delete "${video.title}"? This cannot be undone. The article's asset is not affected.`
-      )
-    ) {
-      return;
-    }
+  const handleDelete = (video: VideoWithCategory) => {
+    setDeletingVideo(video);
+  };
 
-    setDeletingId(video.id);
+  const confirmDelete = async () => {
+    if (!deletingVideo) return;
+    setDeletingId(deletingVideo.id);
     try {
-      const res = await fetch(`/api/videos/${video.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/videos/${deletingVideo.id}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         showToast("error", data.error || "Failed to delete video");
         return;
       }
       showToast("success", "Video deleted");
+      setDeletingVideo(null);
       await loadVideos();
     } catch (error) {
       console.error("Failed to delete video:", error);
@@ -143,49 +144,43 @@ export default function VideosPage({ user }: VideosPageProps) {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
-      <TopNavbar
-        title="Videos"
-        icon={<VideoIcon className="text-white w-6 h-6" />}
-        user={user}
-        center={
-          <div className="flex items-center gap-3">
-            <div className="relative group">
-              <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400 group-focus-within:text-[#3182ce]" />
-              <input
-                type="text"
-                placeholder="Search videos..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-64 pl-10 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce]"
-              />
-            </div>
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as VideoStatus | "all")
-              }
-              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce]"
-            >
-              {STATUS_FILTERS.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        }
-        actions={
-          <button
-            onClick={startCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-[#3182ce] text-white rounded-md hover:bg-[#2c5282] transition-colors text-sm font-medium"
-          >
-            <Plus className="w-4 h-4" />
-            Add Video
-          </button>
-        }
-      />
+      <TopNavbar title="Videos" user={user} />
 
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <QuickActionsBar
+          user={user}
+          primaryAction={{
+            label: "Add Video",
+            onClick: startCreate,
+          }}
+        />
+
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search videos..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce]"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as VideoStatus | "all")
+            }
+            className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce]"
+          >
+            {STATUS_FILTERS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {showForm && (
           <VideoForm
             key={editing?.id ?? "new"}
@@ -256,6 +251,17 @@ export default function VideosPage({ user }: VideosPageProps) {
           </p>
         )}
       </main>
+
+      <ConfirmModal
+        open={Boolean(deletingVideo)}
+        onClose={() => setDeletingVideo(null)}
+        onConfirm={confirmDelete}
+        title="Delete Video"
+        message={`Delete "${deletingVideo?.title || ""}"? This cannot be undone. The article's asset is not affected.`}
+        confirmLabel="Delete"
+        type="danger"
+        loading={Boolean(deletingVideo && deletingId === deletingVideo.id)}
+      />
     </div>
   );
 }

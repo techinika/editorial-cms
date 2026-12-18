@@ -1,3 +1,5 @@
+import type { AuthorPermissionsOverride } from "@/lib/permissions";
+
 export interface Author {
   id: string;
   created_at: string;
@@ -16,6 +18,7 @@ export interface Author {
   linkedin_handle: string | null;
   role: string;
   active: boolean;
+  permissions?: AuthorPermissionsOverride | null;
   imageAsset?: {
     id: string;
     url: string;

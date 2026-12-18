@@ -1,10 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
-import { checkAuthStatusServer } from "@/lib/auth-server";
+import { NextResponse } from "next/server";
+import { checkAuthStatusServer, isAuthorizedEditor } from "@/lib/auth-server";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   const authResult = await checkAuthStatusServer();
   if (!authResult.authenticated) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAuthorizedEditor(authResult)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   return NextResponse.json(
