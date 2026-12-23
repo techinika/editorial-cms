@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import {
-  generateSlug,
   isSafeHttpOrRelativeUrl,
   sanitizeHtml,
 } from "@/lib/content-parser";
-import { createEvent, getAllAuthorsWithRoles } from "@/supabase/CRUD/queries";
-import { EventFormat, EventStatus } from "@/types/event";
+import { getAllAuthorsWithRoles } from "@/supabase/CRUD/queries";
+import { EventRecord } from "@/types/event";
 
 export interface AuthorOption {
   id: string;
@@ -18,9 +17,26 @@ export interface AuthorOption {
 
 export type RegistrationType = "none" | "platform" | "external";
 
-export function useEventForm() {
+function toLocalDateTimeInput(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const offsetMs = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
+export function useEventForm(options?: {
+  initialEventId?: string;
+  isAdmin?: boolean;
+}) {
   const { showToast } = useToast();
   const router = useRouter();
+  const isAdmin = Boolean(options?.isAdmin);
+
+  const [editingId, setEditingId] = useState<string | null>(
+    options?.initialEventId || null,
+  );
+  const [loadingEvent, setLoadingEvent] = useState(false);
 
   const [title, setTitle] = useState("");
   const [format, setFormat] = useState<string>("Conference");
@@ -42,13 +58,83 @@ export function useEventForm() {
   const [isGeneratingSeo, setIsGeneratingSeo] = useState(false);
 
   useEffect(() => {
-    loadAuthors();
+    getAllAuthorsWithRoles()
+      .then((data) => setAuthors(data.map((a) => ({ id: a.id, name: a.name }))))
+      .catch(console.error);
   }, []);
 
-  const loadAuthors = async () => {
-    const data = await getAllAuthorsWithRoles();
-    setAuthors(data.map((a) => ({ id: a.id, name: a.name })));
-  };
+  const resetForm = useCallback(() => {
+    setEditingId(null);
+    setTitle("");
+    setFormat("Conference");
+    setStatus("Upcoming");
+    setLocation("");
+    setStartDate("");
+    setEndDate("");
+    setOrganizer(null);
+    setContactPersonId("");
+    setTags("");
+    setRegistrationType("none");
+    setExternalLink("");
+    setSeoDescription("");
+    setFullDescription("");
+    setIsFeatured(false);
+    setDateError(null);
+  }, []);
+
+  const loadEventForEdit = useCallback(
+    async (eventId: string) => {
+      if (!isAdmin) return;
+      setLoadingEvent(true);
+      try {
+        const res = await fetch(`/api/events/${eventId}`);
+        const data = await res.json();
+        if (!res.ok || !data.event) {
+          showToast("error", data.error || "Failed to load event");
+          return;
+        }
+        const ev = data.event as EventRecord;
+        setEditingId(ev.id);
+        setTitle(ev.title || "");
+        setFormat(ev.format || "Conference");
+        setStatus(ev.status || "Upcoming");
+        setLocation(ev.location || "");
+        setStartDate(toLocalDateTimeInput(ev.start_date));
+        setEndDate(toLocalDateTimeInput(ev.end_date));
+        setOrganizer(
+          ev.organizer ? { id: ev.organizer.id, name: ev.organizer.name } : null,
+        );
+        setContactPersonId(ev.contact_person_id || "");
+        setTags(ev.tags || "");
+        if (ev.external_link === "register") {
+          setRegistrationType("platform");
+          setExternalLink("");
+        } else if (ev.external_link) {
+          setRegistrationType("external");
+          setExternalLink(ev.external_link);
+        } else {
+          setRegistrationType("none");
+          setExternalLink("");
+        }
+        setSeoDescription(ev.seo_description || "");
+        setFullDescription(ev.full_description || "");
+        setIsFeatured(Boolean(ev.is_featured));
+        setDateError(null);
+      } catch (err) {
+        console.error("Failed to load event:", err);
+        showToast("error", "Failed to load event");
+      } finally {
+        setLoadingEvent(false);
+      }
+    },
+    [isAdmin, showToast],
+  );
+
+  useEffect(() => {
+    if (options?.initialEventId && isAdmin) {
+      loadEventForEdit(options.initialEventId);
+    }
+  }, [options?.initialEventId, isAdmin, loadEventForEdit]);
 
   const validateDates = (): boolean => {
     setDateError(null);
@@ -87,16 +173,12 @@ export function useEventForm() {
 
     setIsSaving(true);
     try {
-      const slug =
-        generateSlug(title) + "-" + Date.now().toString(36);
-
-      const created = await createEvent({
+      const payload = {
         title: title.trim(),
-        slug,
         lang: "english",
         location: location.trim() || null,
-        format: format as EventFormat,
-        status: status as EventStatus,
+        format,
+        status,
         publish_status: publish ? "published" : "draft",
         start_date: startDate ? new Date(startDate).toISOString() : null,
         end_date: endDate ? new Date(endDate).toISOString() : null,
@@ -109,22 +191,33 @@ export function useEventForm() {
         organizer_id: organizer?.id || null,
         contact_person_id: contactPersonId || null,
         is_featured: isFeatured,
-        views: 0,
-      });
+      };
 
-      if (!created) {
-        showToast("error", "Failed to create event");
+      const res = await fetch(
+        editingId ? `/api/events/${editingId}` : "/api/events",
+        {
+          method: editingId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        showToast("error", data.error || "Failed to save event");
         return;
       }
 
       showToast(
         "success",
-        `Event ${publish ? "published" : "saved as draft"}!`
+        editingId
+          ? `Event updated (${publish ? "published" : "draft"})!`
+          : `Event ${publish ? "published" : "saved as draft"}!`,
       );
-      router.push("/");
+      router.push(isAdmin ? "/events" : "/");
     } catch (err) {
       console.error("Error saving event:", err);
-      showToast("error", "Failed to create event");
+      showToast("error", "Failed to save event");
     } finally {
       setIsSaving(false);
     }
@@ -168,6 +261,10 @@ export function useEventForm() {
   };
 
   return {
+    editingId,
+    loadingEvent,
+    loadEventForEdit,
+    resetForm,
     title,
     setTitle,
     format,

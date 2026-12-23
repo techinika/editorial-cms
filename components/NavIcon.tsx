@@ -3,6 +3,7 @@
 import React from "react";
 import {
   BarChart3,
+  Briefcase,
   Building2,
   Calendar,
   Clock,
@@ -55,6 +56,8 @@ export function NavIcon({
       return <MessageCircle className={className} />;
     case "partners":
       return <Building2 className={className} />;
+    case "companies":
+      return <Briefcase className={className} />;
     case "ads":
       return <Megaphone className={className} />;
     case "queries":

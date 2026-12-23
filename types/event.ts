@@ -43,3 +43,17 @@ export interface Event {
   title: string;
   slug: string;
 }
+
+export interface EventRecord extends EventFormData {
+  id: string;
+  created_at: string;
+  organizer?: {
+    id: string;
+    name: string;
+    slug: string | null;
+  } | null;
+  contact_person?: {
+    id: string;
+    name: string;
+  } | null;
+}

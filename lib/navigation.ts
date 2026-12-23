@@ -15,6 +15,7 @@ export type NavIconKey =
   | "categories"
   | "comments"
   | "partners"
+  | "companies"
   | "ads"
   | "queries"
   | "authors";
@@ -111,6 +112,20 @@ export const CMS_NAV_ITEMS: NavItemConfig[] = [
     group: "library",
   },
   {
+    href: "/events",
+    label: "Events",
+    icon: "events",
+    group: "operations",
+    adminOnly: true,
+  },
+  {
+    href: "/companies",
+    label: "Companies",
+    icon: "companies",
+    group: "operations",
+    adminOnly: true,
+  },
+  {
     href: "/partners",
     label: "Partners",
     icon: "partners",
@@ -154,7 +169,7 @@ export function getVisibleNavItems(user?: AuthResult): NavItemConfig[] {
 }
 
 export function isRouteActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
+  if (href === "/" || href === "/events") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -166,6 +181,8 @@ const CONTEXTUAL_COMPANIONS: Record<string, string[]> = {
     "/bytes",
     "/videos",
     "/events/new",
+    "/events",
+    "/companies",
     "/article-companies",
     "/stats",
     "/assets",
@@ -179,17 +196,19 @@ const CONTEXTUAL_COMPANIONS: Record<string, string[]> = {
   "/pending": ["/", "/create", "/ideas", "/comments", "/stats"],
   "/comments": ["/", "/create", "/pending", "/ideas", "/stats"],
   "/ideas": ["/", "/create", "/pending", "/partners", "/article-companies"],
-  "/article-companies": ["/", "/create", "/ideas", "/partners", "/stats"],
+  "/article-companies": ["/", "/companies", "/create", "/ideas", "/partners"],
   "/bytes": ["/", "/create", "/videos", "/assets", "/stats"],
   "/videos": ["/", "/create", "/bytes", "/assets", "/stats"],
-  "/events/new": ["/", "/create", "/article-companies", "/partners", "/assets"],
+  "/events/new": ["/events", "/", "/create", "/companies", "/article-companies"],
+  "/events": ["/events/new", "/", "/companies", "/partners", "/assets"],
+  "/companies": ["/", "/article-companies", "/events", "/ads", "/partners"],
   "/assets": ["/", "/create", "/bytes", "/videos", "/categories"],
   "/categories": ["/", "/create", "/assets", "/article-companies", "/stats"],
   "/stats": ["/", "/create", "/pending", "/comments", "/assets"],
-  "/ads": ["/", "/partners", "/assets", "/stats", "/queries"],
-  "/partners": ["/", "/ideas", "/ads", "/article-companies", "/stats"],
+  "/ads": ["/", "/companies", "/partners", "/assets", "/stats"],
+  "/partners": ["/", "/companies", "/ideas", "/ads", "/article-companies"],
   "/queries": ["/", "/comments", "/ads", "/partners", "/stats"],
-  "/authors": ["/", "/stats", "/pending", "/partners", "/queries"],
+  "/authors": ["/", "/events", "/companies", "/stats", "/queries"],
 };
 
 export function getContextualQuickActionItems(
@@ -199,9 +218,9 @@ export function getContextualQuickActionItems(
   const normalized =
     pathname === "/"
       ? "/"
-      : Object.keys(CONTEXTUAL_COMPANIONS).find(
-          (route) => route !== "/" && isRouteActive(pathname, route),
-        ) || "/";
+      : Object.keys(CONTEXTUAL_COMPANIONS)
+          .filter((route) => route !== "/" && isRouteActive(pathname, route))
+          .sort((a, b) => b.length - a.length)[0] || "/";
 
   const targetHrefs =
     CONTEXTUAL_COMPANIONS[normalized] || ["/", "/create", "/pending", "/assets", "/stats"];
