@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createAsset, addArticleAsset } from "@/supabase/CRUD/queries";
+import {
+  createAssetAdmin,
+  linkArticleAssetAdmin,
+} from "@/supabase/modules/assetsAdmin";
 import {
   assertSameOrigin,
   checkAuthStatusServer,
@@ -65,6 +68,7 @@ export async function POST(request: NextRequest) {
       articleId,
       fileType = "image",
       folder = "/article-content",
+      altText,
     } = body ?? {};
 
     if (typeof file !== "string" || !file || typeof fileName !== "string" || !fileName.trim()) {
@@ -152,11 +156,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const asset = await createAsset({
+    const asset = await createAssetAdmin({
       name: safeFileName,
       url: fileUrl,
       type: validatedType,
       author_id: authResult.user.id,
+      alt_text: typeof altText === "string" && altText.trim() ? altText.trim().slice(0, 300) : null,
     });
 
     if (!asset) {
@@ -167,7 +172,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (articleId && asset.id) {
-      await addArticleAsset(articleId, asset.id);
+      await linkArticleAssetAdmin(articleId, asset.id);
     }
 
     return NextResponse.json({

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { isEditorRole, normalizeAuthResponse } from "@/lib/auth";
+import { fetchAuthSession } from "@/lib/auth";
 
 const authUrl = (process.env.NEXT_PUBLIC_AUTH_URL || "").replace(/\/+$/, "");
 const baseUrl = (process.env.NEXT_PUBLIC_BASE_URL || "").replace(/\/+$/, "");
@@ -22,6 +22,37 @@ function resolveReturnUrl(request: NextRequest): string {
     return `${proto}://${host}${pathWithQuery}`;
   }
   return request.nextUrl.toString();
+}
+
+const LOOP_COOKIE = "editorial_auth_attempted";
+
+function redirectToSignInOrBreakLoop(
+  request: NextRequest,
+  signInUrl: string,
+  reason: string,
+): NextResponse {
+  console.error(`[proxy] Redirecting auth check (${reason}) for ${request.nextUrl.pathname}`);
+
+  if (request.cookies.get(LOOP_COOKIE)?.value === "1") {
+    const fallback = NextResponse.redirect(
+      new URL("/unauthorized?reason=session", request.url),
+    );
+    fallback.cookies.delete(LOOP_COOKIE);
+    return fallback;
+  }
+
+  const res = NextResponse.redirect(signInUrl);
+  const proto =
+    request.headers.get("x-forwarded-proto") ||
+    request.nextUrl.protocol.replace(":", "");
+  res.cookies.set(LOOP_COOKIE, "1", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: proto === "https",
+    path: "/",
+    maxAge: 30,
+  });
+  return res;
 }
 
 export async function proxy(request: NextRequest) {
@@ -48,9 +79,14 @@ export async function proxy(request: NextRequest) {
   const returnTo = resolveReturnUrl(request);
   const signInUrl = `${authUrl}/?redirect=${encodeURIComponent(returnTo)}`;
 
-  const cookieHeader = request.headers.get("cookie") || "";
+  const rawCookieHeader = request.headers.get("cookie") || "";
+  const cookieHeader = rawCookieHeader
+    .split(";")
+    .map((c) => c.trim())
+    .filter((c) => c && !c.startsWith(`${LOOP_COOKIE}=`))
+    .join("; ");
   if (!cookieHeader) {
-    return NextResponse.redirect(signInUrl);
+    return redirectToSignInOrBreakLoop(request, signInUrl, "no_cookie");
   }
 
   try {
@@ -58,9 +94,6 @@ export async function proxy(request: NextRequest) {
       process.env.TECHINIKA_CLIENT_ID ||
       process.env.NEXT_PUBLIC_TECHINIKA_CLIENT_ID ||
       "";
-    const userinfoUrl = new URL(`${authUrl}/api/apps/userinfo`);
-    if (clientId) userinfoUrl.searchParams.set("client_id", clientId);
-
     const accessToken = request.cookies.get("sb-access-token")?.value;
     const reqHeaders: Record<string, string> = {
       Accept: "application/json",
@@ -70,40 +103,38 @@ export async function proxy(request: NextRequest) {
       reqHeaders.Authorization = `Bearer ${accessToken}`;
     }
 
-    let res = await fetch(userinfoUrl.toString(), {
-      method: "GET",
+    const { result: authResult, lastStatus } = await fetchAuthSession({
+      authUrl,
+      clientId,
       headers: reqHeaders,
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
     });
 
-    if (res.status === 404) {
-      res = await fetch(`${authUrl}/api/auth/status`, {
-        method: "GET",
-        headers: reqHeaders,
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      });
+    if (authResult.error === "Account is deactivated") {
+      const denied = NextResponse.redirect(new URL("/unauthorized", request.url));
+      if (request.cookies.get(LOOP_COOKIE)) {
+        denied.cookies.delete(LOOP_COOKIE);
+      }
+      return denied;
     }
-
-    if (!res.ok) {
-      return NextResponse.redirect(signInUrl);
-    }
-
-    const data = await res.json();
-    const authResult = normalizeAuthResponse(data);
 
     if (!authResult.authenticated) {
-      return NextResponse.redirect(signInUrl);
+      return redirectToSignInOrBreakLoop(
+        request,
+        signInUrl,
+        authResult.error || `auth_status_${lastStatus ?? "unknown"}`,
+      );
     }
 
-    if (!isEditorRole(authResult)) {
-      return NextResponse.redirect(new URL("/unauthorized", request.url));
+    // Authenticated — clear any loop-breaker cookie and let server components
+    // perform final role/permission enforcement after checking public.authors.
+    const nextRes = NextResponse.next();
+    if (request.cookies.get(LOOP_COOKIE)) {
+      nextRes.cookies.delete(LOOP_COOKIE);
     }
-
-    return NextResponse.next();
-  } catch {
-    return NextResponse.redirect(signInUrl);
+    return nextRes;
+  } catch (error) {
+    console.error("[proxy] Auth check exception:", error);
+    return redirectToSignInOrBreakLoop(request, signInUrl, "fetch_error");
   }
 }
 

@@ -2,6 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   AuthResult,
+  fetchAuthSession,
   getAuthClientId,
   getAuthUrl,
   hasPermission,
@@ -226,31 +227,49 @@ async function enrichAuthWithAuthorRecord(
 
   try {
     const admin = getSupabaseAdminClient();
-    let authorRow: {
+    type AuthorAuthRow = {
       role?: string | null;
       is_admin?: boolean | null;
       active?: boolean | null;
       permissions?: unknown;
-    } | null = null;
+    };
 
-    const withPermissions = await admin
-      .from("authors")
-      .select("role, is_admin, active, permissions")
-      .eq("id", authResult.user.id)
-      .maybeSingle();
+    const selectAuthor = async (
+      column: "auth_user_id" | "id" | "email",
+      value: string,
+      opts?: { requireUnlinked?: boolean },
+    ): Promise<AuthorAuthRow | null> => {
+      const runQuery = async (cols: string) => {
+        let q = admin.from("authors").select(cols);
+        q = column === "email" ? q.ilike("email", value) : q.eq(column, value);
+        if (opts?.requireUnlinked) q = q.is("auth_user_id", null);
+        return q.maybeSingle();
+      };
 
-    if (
-      withPermissions.error &&
-      withPermissions.error.message?.toLowerCase().includes("permissions")
-    ) {
-      const legacyQuery = await admin
-        .from("authors")
-        .select("role, is_admin, active")
-        .eq("id", authResult.user.id)
-        .maybeSingle();
-      authorRow = legacyQuery.data;
-    } else if (!withPermissions.error) {
-      authorRow = withPermissions.data;
+      const withPerms = await runQuery("role, is_admin, active, permissions");
+      if (
+        withPerms.error &&
+        withPerms.error.message?.toLowerCase().includes("permissions")
+      ) {
+        const legacy = await runQuery("role, is_admin, active");
+        return (legacy.data as AuthorAuthRow | null) || null;
+      }
+      if (withPerms.error) return null;
+      return (withPerms.data as AuthorAuthRow | null) || null;
+    };
+
+    let authorRow: AuthorAuthRow | null =
+      (await selectAuthor("auth_user_id", authResult.user.id)) ||
+      (await selectAuthor("id", authResult.user.id));
+
+    const emailVerified = Boolean(
+      authResult.user.user_metadata?.email_confirmed_at ||
+        authResult.user.user_metadata?.email_verified === true,
+    );
+    if (!authorRow && emailVerified && authResult.user.email) {
+      authorRow = await selectAuthor("email", authResult.user.email.trim(), {
+        requireUnlinked: true,
+      });
     }
 
     if (!authorRow) {
@@ -381,34 +400,27 @@ export const checkAuthStatusServer = async (): Promise<AuthResult> => {
 
     const clientId =
       process.env.TECHINIKA_CLIENT_ID || getAuthClientId() || "";
-    const userinfoUrl = new URL(`${authUrl}/api/apps/userinfo`);
-    if (clientId) userinfoUrl.searchParams.set("client_id", clientId);
-
-    let response = await fetch(userinfoUrl.toString(), {
-      method: "GET",
+    const { result, lastStatus, lastEndpoint } = await fetchAuthSession({
+      authUrl,
+      clientId,
       headers: reqHeaders,
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
     });
 
-    if (response.status === 404) {
-      response = await fetch(`${authUrl}/api/auth/status`, {
-        method: "GET",
-        headers: reqHeaders,
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      });
+    if (
+      result.authenticated ||
+      result.error === "Account is deactivated"
+    ) {
+      return enrichAuthWithAuthorRecord(result);
     }
 
     // If an app client credential pair is configured and an access token cookie
     // is present, fall back to server-to-server /api/apps/token verification.
     if (
-      !response.ok &&
       accessToken &&
       process.env.TECHINIKA_CLIENT_ID &&
       process.env.TECHINIKA_CLIENT_SECRET
     ) {
-      response = await fetch(`${authUrl}/api/apps/token`, {
+      const tokenRes = await fetch(`${authUrl}/api/apps/token`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -420,14 +432,20 @@ export const checkAuthStatusServer = async (): Promise<AuthResult> => {
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });
+
+      if (tokenRes.ok) {
+        const data = await tokenRes.json();
+        return enrichAuthWithAuthorRecord(normalizeAuthResponse(data));
+      }
+      console.error(
+        `[checkAuthStatusServer] /api/apps/token failed: ${tokenRes.status} ${tokenRes.statusText}`,
+      );
     }
 
-    if (!response.ok) {
-      throw new Error(`Auth check failed: ${response.status} ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    return enrichAuthWithAuthorRecord(normalizeAuthResponse(data));
+    console.error(
+      `[checkAuthStatusServer] Auth verification failed (${lastEndpoint ?? "none"} status=${lastStatus ?? "n/a"}): ${result.error || "Not authenticated"}`,
+    );
+    return result;
   } catch (error) {
     return {
       authenticated: false,

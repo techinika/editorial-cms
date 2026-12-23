@@ -1,24 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import {
-  Plus,
-  Search,
-  Edit2,
-  Trash2,
-  Check,
-  AlertTriangle,
-  Tag,
-} from "lucide-react";
+import { Plus, Search, Edit2, Trash2, Check, Tag } from "lucide-react";
 import { Category } from "@/types/category";
-import {
-  getCategories,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-} from "@/supabase/CRUD/queries";
 import { AuthResult } from "@/lib/auth";
-import Modal from "@/components/Modal";
+import { useToast } from "@/components/Toast";
+import ConfirmModal from "@/components/ConfirmModal";
 import TopNavbar from "@/components/TopNavbar";
 import QuickActionsBar from "@/components/QuickActionsBar";
 
@@ -27,34 +14,36 @@ interface CategoriesPageProps {
 }
 
 export default function CategoriesPage({ user }: CategoriesPageProps) {
+  const { showToast } = useToast();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Form states
   const [showForm, setShowForm] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [formName, setFormName] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formLoading, setFormLoading] = useState(false);
 
-  // Modal states
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletingCategory, setDeletingCategory] = useState<Category | null>(
-    null,
-  );
+  const [deletingCategory, setDeletingCategory] = useState<Category | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
-
-  useEffect(() => {
-    loadCategories();
-  }, []);
 
   const loadCategories = async () => {
     setLoading(true);
-    const data = await getCategories();
-    setCategories(data);
-    setLoading(false);
+    try {
+      const res = await fetch("/api/categories");
+      if (res.ok) {
+        const data = await res.json();
+        setCategories(data.categories || []);
+      }
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => {
+    void loadCategories();
+  }, []);
 
   const filteredCategories = searchQuery
     ? categories.filter(
@@ -64,35 +53,49 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
       )
     : categories;
 
+  const resetForm = () => {
+    setShowForm(false);
+    setEditingCategory(null);
+    setFormName("");
+    setFormDescription("");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) return;
-
     setFormLoading(true);
+    try {
+      const endpoint = editingCategory
+        ? `/api/categories/${editingCategory.id}`
+        : "/api/categories";
+      const method = editingCategory ? "PATCH" : "POST";
 
-    if (editingCategory) {
-      const result = await updateCategory(editingCategory.id, {
-        name: formName,
-        description: formDescription || undefined,
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formName.trim(),
+          description: formDescription.trim() || null,
+        }),
       });
-      if (result) {
-        setCategories((prev) =>
-          prev.map((c) => (c.id === editingCategory.id ? result : c)),
-        );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.category) {
+        if (editingCategory) {
+          setCategories((prev) =>
+            prev.map((c) => (c.id === editingCategory.id ? data.category : c)),
+          );
+          showToast("success", "Category updated");
+        } else {
+          setCategories((prev) => [...prev, data.category]);
+          showToast("success", "Category created");
+        }
         resetForm();
+      } else {
+        showToast("error", data?.error || "Failed to save category");
       }
-    } else {
-      const result = await createCategory(
-        formName,
-        formDescription || undefined,
-      );
-      if (result) {
-        setCategories((prev) => [...prev, result]);
-        resetForm();
-      }
+    } finally {
+      setFormLoading(false);
     }
-
-    setFormLoading(false);
   };
 
   const handleEdit = (category: Category) => {
@@ -102,29 +105,24 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
     setShowForm(true);
   };
 
-  const handleDeleteClick = (category: Category) => {
-    setDeletingCategory(category);
-    setShowDeleteModal(true);
-  };
-
   const confirmDelete = async () => {
     if (!deletingCategory) return;
-
     setDeleteLoading(true);
-    const success = await deleteCategory(deletingCategory.id);
-    if (success) {
-      setCategories((prev) => prev.filter((c) => c.id !== deletingCategory.id));
+    try {
+      const res = await fetch(`/api/categories/${deletingCategory.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setCategories((prev) => prev.filter((c) => c.id !== deletingCategory.id));
+        showToast("success", "Category deleted");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast("error", data?.error || "Failed to delete category");
+      }
+    } finally {
+      setDeleteLoading(false);
+      setDeletingCategory(null);
     }
-    setDeleteLoading(false);
-    setShowDeleteModal(false);
-    setDeletingCategory(null);
-  };
-
-  const resetForm = () => {
-    setShowForm(false);
-    setEditingCategory(null);
-    setFormName("");
-    setFormDescription("");
   };
 
   return (
@@ -136,7 +134,12 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
           user={user}
           primaryAction={{
             label: "Add Category",
-            onClick: () => setShowForm(true),
+            onClick: () => {
+              setEditingCategory(null);
+              setFormName("");
+              setFormDescription("");
+              setShowForm(true);
+            },
           }}
         />
 
@@ -148,12 +151,11 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
               placeholder="Search categories..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-sm focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce] transition-all outline-none"
+              className="w-full bg-white border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-sm focus:ring-2 focus:ring-[#3182ce]/20 focus:border-[#3182ce] outline-none"
             />
           </div>
         </div>
 
-        {/* Add/Edit Form */}
         {showForm && (
           <div className="bg-white rounded-lg border border-gray-200 p-6 mb-8">
             <h3 className="text-lg font-semibold mb-4">
@@ -191,22 +193,16 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-md transition-colors text-sm font-medium"
+                  className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-md text-sm font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={formLoading || !formName.trim()}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#3182ce] text-white rounded-md hover:bg-[#2c5282] transition-colors text-sm font-medium disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 bg-[#3182ce] text-white rounded-md hover:bg-[#2c5282] text-sm font-medium disabled:opacity-50"
                 >
-                  {formLoading ? (
-                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : editingCategory ? (
-                    <Check className="w-4 h-4" />
-                  ) : (
-                    <Plus className="w-4 h-4" />
-                  )}
+                  {editingCategory ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   {editingCategory ? "Update" : "Add Category"}
                 </button>
               </div>
@@ -214,9 +210,8 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
           </div>
         )}
 
-        {/* Categories List */}
         <section>
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4 tabular-nums">
             All Categories ({filteredCategories.length})
           </h2>
 
@@ -234,21 +229,11 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
               <table className="w-full">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Name
-                    </th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Description
-                    </th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Language
-                    </th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Created
-                    </th>
-                    <th className="text-right px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Actions
-                    </th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Name</th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Description</th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Language</th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Created</th>
+                    <th className="text-right px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -259,38 +244,28 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
                           <div className="w-8 h-8 rounded-md bg-[#3182ce]/10 flex items-center justify-center">
                             <Tag className="w-4 h-4 text-[#3182ce]" />
                           </div>
-                          <span className="font-medium text-gray-900">
-                            {category.name}
-                          </span>
+                          <span className="font-medium text-gray-900">{category.name}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className="text-sm text-gray-600">
-                          {category.description || "-"}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="text-sm text-gray-600 uppercase">
-                          {category.lang}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="text-sm text-gray-500">
-                          {new Date(category.created_at).toLocaleDateString()}
-                        </span>
+                      <td className="px-6 py-4 text-sm text-gray-600">{category.description || "-"}</td>
+                      <td className="px-6 py-4 text-sm text-gray-600 uppercase">{category.lang}</td>
+                      <td className="px-6 py-4 text-sm text-gray-500 tabular-nums">
+                        {new Date(category.created_at).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-2">
                           <button
+                            type="button"
                             onClick={() => handleEdit(category)}
-                            className="p-2 text-gray-500 hover:text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md transition-colors"
+                            className="p-2 text-gray-500 hover:text-[#3182ce] hover:bg-[#3182ce]/10 rounded-md"
                             title="Edit"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleDeleteClick(category)}
-                            className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                            type="button"
+                            onClick={() => setDeletingCategory(category)}
+                            className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-md"
                             title="Delete"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -306,41 +281,16 @@ export default function CategoriesPage({ user }: CategoriesPageProps) {
         </section>
       </main>
 
-      {/* Delete Confirmation Modal */}
-      <Modal open={showDeleteModal} onClose={() => setShowDeleteModal(false)} title="Delete Category" className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 bg-red-100 rounded-full">
-                <AlertTriangle className="w-6 h-6 text-red-600" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900">
-                Delete Category
-              </h3>
-            </div>
-            <p className="text-gray-600 mb-6">
-              Are you sure you want to delete "{deletingCategory?.name}"? This
-              action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-md transition-colors text-sm font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deleteLoading}
-                className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors text-sm font-medium disabled:opacity-50"
-              >
-                {deleteLoading ? (
-                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Trash2 className="w-4 h-4" />
-                )}
-                Delete
-              </button>
-            </div>
-      </Modal>
+      <ConfirmModal
+        open={Boolean(deletingCategory)}
+        onClose={() => setDeletingCategory(null)}
+        onConfirm={confirmDelete}
+        title="Delete Category"
+        message={`Are you sure you want to delete "${deletingCategory?.name}"? This action cannot be undone.`}
+        confirmLabel="Delete"
+        type="danger"
+        loading={deleteLoading}
+      />
     </div>
   );
 }

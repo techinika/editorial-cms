@@ -9,6 +9,7 @@ export interface Asset {
   type: AssetType;
   views: number;
   author_id: string | null;
+  alt_text?: string | null;
   author?: {
     id: string;
     name: string;
@@ -21,6 +22,7 @@ export interface AssetFormData {
   url: string;
   type: AssetType;
   author_id?: string | null;
+  alt_text?: string | null;
 }
 
 export interface AssetUsage {

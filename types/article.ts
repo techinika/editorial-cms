@@ -56,6 +56,8 @@ export type Article = {
   content_type: ContentType;
   /** Who the piece came from, if anyone. */
   partner_id: string | null;
+  scheduled_at?: string | null;
+  updated_at?: string | null;
 };
 
 export interface JoinedArticle extends Omit<
@@ -91,6 +93,7 @@ export interface ArticleFormData {
   sponsored?: boolean;
   content_type?: ContentType;
   partner_id?: string | null;
+  scheduled_at?: string | null;
 }
 
 export interface ArticleFeedback {
@@ -142,4 +145,24 @@ export interface ArticlePendingActivity {
   articleId: string;
   unreadComments: number;
   unresolvedFeedback: number;
+}
+
+export interface ArticleRevision {
+  id: string;
+  article_id: string;
+  revision_number: number;
+  title: string;
+  content: string;
+  blocks: Block[] | null;
+  summary: string | null;
+  tags: string | null;
+  status: ArticleStatus | string | null;
+  category_id: string | null;
+  thumbnail_id: string | null;
+  image: string | null;
+  read_time: string | null;
+  change_note: string | null;
+  edited_by: string | null;
+  edited_by_name: string | null;
+  created_at: string;
 }

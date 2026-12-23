@@ -139,7 +139,7 @@ export function normalizeAuthResponse(raw: unknown): AuthResult {
     return { ...empty, error: "Invalid user session payload" };
   }
 
-  if (rawUser.active === false) {
+  if (rawUser.active === false || data.isActive === false) {
     return { ...empty, error: "Account is deactivated" };
   }
 
@@ -148,10 +148,16 @@ export function normalizeAuthResponse(raw: unknown): AuthResult {
       ? (rawUser.user_metadata as Record<string, unknown>)
       : {};
 
+  const topName = typeof data.name === "string" ? data.name : undefined;
+  const topUsername = typeof data.username === "string" ? data.username : undefined;
+  const topEmail = typeof data.email === "string" ? data.email : undefined;
+
   const fullName =
     (typeof existingMeta.full_name === "string" && existingMeta.full_name) ||
     (typeof rawUser.name === "string" && rawUser.name) ||
+    topName ||
     (typeof rawUser.username === "string" && rawUser.username) ||
+    topUsername ||
     undefined;
 
   const profilePicture =
@@ -173,20 +179,36 @@ export function normalizeAuthResponse(raw: unknown): AuthResult {
     ? data.permissions.filter(isValidPermissionKey)
     : resolveEffectivePermissions(role, isAdmin, rawUser.permissions);
 
+  const isActive =
+    typeof rawUser.active === "boolean"
+      ? rawUser.active
+      : typeof data.isActive === "boolean"
+        ? data.isActive
+        : true;
+
+  const emailConfirmedAt =
+    typeof rawUser.email_confirmed_at === "string"
+      ? rawUser.email_confirmed_at
+      : typeof existingMeta.email_confirmed_at === "string"
+        ? existingMeta.email_confirmed_at
+        : undefined;
+
   const user: AuthenticatedUser = {
     id: rawUser.id,
-    email: typeof rawUser.email === "string" ? rawUser.email : "",
+    email: typeof rawUser.email === "string" ? rawUser.email : topEmail || "",
     role: role || "",
     name: typeof rawUser.name === "string" ? rawUser.name : fullName,
     username:
-      typeof rawUser.username === "string" ? rawUser.username : undefined,
-    active: typeof rawUser.active === "boolean" ? rawUser.active : true,
+      typeof rawUser.username === "string" ? rawUser.username : topUsername,
+    active: isActive,
     is_admin: isAdmin,
     image_url: profilePicture,
     user_metadata: {
       ...existingMeta,
       full_name: fullName,
       avatar_url: profilePicture || undefined,
+      ...(emailConfirmedAt ? { email_confirmed_at: emailConfirmedAt } : {}),
+      ...(rawUser.email_verified === true ? { email_verified: true } : {}),
     },
   };
 
@@ -197,6 +219,80 @@ export function normalizeAuthResponse(raw: unknown): AuthResult {
     profilePicture,
     isAdmin,
     permissions,
+  };
+}
+
+export async function fetchAuthSession(options: {
+  authUrl: string;
+  clientId?: string;
+  headers?: Record<string, string>;
+  credentials?: RequestCredentials;
+  timeoutMs?: number;
+}): Promise<{
+  result: AuthResult;
+  lastStatus: number | null;
+  lastEndpoint: string | null;
+}> {
+  const { authUrl, clientId, headers, credentials, timeoutMs = 5000 } = options;
+  const userinfoUrl = new URL(`${authUrl}/api/apps/userinfo`);
+  if (clientId) userinfoUrl.searchParams.set("client_id", clientId);
+
+  const endpoints = [
+    { name: "/api/auth/status", url: `${authUrl}/api/auth/status` },
+    { name: "/api/apps/userinfo", url: userinfoUrl.toString() },
+  ];
+
+  let lastStatus: number | null = null;
+  let lastEndpoint: string | null = null;
+  let lastError: string | undefined;
+
+  for (const endpoint of endpoints) {
+    lastEndpoint = endpoint.name;
+    try {
+      const response = await fetch(endpoint.url, {
+        method: "GET",
+        headers,
+        credentials,
+        cache: "no-store",
+        signal:
+          typeof AbortSignal !== "undefined" &&
+          typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+      });
+      lastStatus = response.status;
+
+      if (!response.ok) {
+        lastError = `${endpoint.name} returned ${response.status} ${response.statusText}`.trim();
+        continue;
+      }
+
+      const data = await response.json();
+      const normalized = normalizeAuthResponse(data);
+      if (
+        normalized.authenticated ||
+        normalized.error === "Account is deactivated"
+      ) {
+        return { result: normalized, lastStatus, lastEndpoint };
+      }
+      lastError = normalized.error || "Not authenticated";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "Unknown error";
+    }
+  }
+
+  return {
+    result: {
+      authenticated: false,
+      user: null,
+      role: null,
+      profilePicture: null,
+      isAdmin: false,
+      permissions: [],
+      error: lastError,
+    },
+    lastStatus,
+    lastEndpoint,
   };
 }
 
@@ -244,30 +340,13 @@ export const checkAuthStatus = async (): Promise<AuthResult> => {
   }
 
   try {
-    const clientId = getAuthClientId();
-    const userinfoUrl = new URL(`${authUrl}/api/apps/userinfo`);
-    if (clientId) userinfoUrl.searchParams.set("client_id", clientId);
-
-    let response = await fetch(userinfoUrl.toString(), {
-      method: "GET",
+    const { result } = await fetchAuthSession({
+      authUrl,
+      clientId: getAuthClientId(),
+      headers: { Accept: "application/json" },
       credentials: "include",
-      cache: "no-store",
     });
-
-    if (response.status === 404) {
-      response = await fetch(`${authUrl}/api/auth/status`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
-    }
-
-    if (!response.ok) {
-      throw new Error(`Auth check failed: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    return normalizeAuthResponse(data);
+    return result;
   } catch (error) {
     console.error("Error checking auth status:", error);
     return {

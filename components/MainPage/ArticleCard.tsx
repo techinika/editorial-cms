@@ -9,6 +9,8 @@ import {
   EyeOff,
   Check,
   Bell,
+  Clock,
+  Eye,
 } from "lucide-react";
 import { JoinedArticle, ArticlePendingActivity } from "@/types/article";
 
@@ -22,6 +24,8 @@ interface ArticleCardProps {
   activity?: ArticlePendingActivity;
   canUnpublish?: boolean;
   canDelete?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (articleId: string) => void;
 }
 
 export default function ArticleCard({
@@ -34,6 +38,8 @@ export default function ArticleCard({
   activity,
   canUnpublish = true,
   canDelete = true,
+  selected = false,
+  onToggleSelect,
 }: ArticleCardProps) {
   const hasActivity =
     activity &&
@@ -41,15 +47,22 @@ export default function ArticleCard({
   const totalActivity = activity
     ? activity.unresolvedFeedback + activity.unreadComments
     : 0;
+  const isScheduled = article.status === "draft" && Boolean(article.scheduled_at);
 
   return (
     <div onClick={() => onEdit(article.id)} className="group cursor-pointer">
-      <div className="aspect-[3/4] bg-white border border-gray-200 rounded-lg overflow-hidden group-hover:border-[#3182ce] transition-all relative">
+      <div
+        className={`aspect-[3/4] bg-white rounded-lg overflow-hidden transition-all relative ${
+          selected
+            ? "border-2 border-[#3182ce] ring-2 ring-[#3182ce]/20"
+            : "border border-gray-200 group-hover:border-[#3182ce]"
+        }`}
+      >
         {article.image || article.thumbnailAsset?.url ? (
           <img
             src={article.thumbnailAsset?.url || article.image || ""}
             alt={article.title}
-            className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+            className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
           />
         ) : (
           <div className="w-full h-full bg-gray-100 flex items-center justify-center">
@@ -57,22 +70,43 @@ export default function ArticleCard({
           </div>
         )}
         <div className="absolute inset-0 bg-black/5 group-hover:bg-transparent" />
+
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(article.id);
+            }}
+            aria-label={selected ? "Deselect article" : "Select article"}
+            className={`absolute top-2 left-2 w-5 h-5 rounded border flex items-center justify-center transition-opacity ${
+              selected
+                ? "bg-[#3182ce] border-[#3182ce] text-white opacity-100"
+                : "bg-white/90 border-gray-300 text-transparent opacity-0 group-hover:opacity-100"
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+        )}
+
         {article.status && (
           <span
             className={`absolute top-2 right-2 px-2 py-0.5 text-xs font-medium rounded ${
               article.status === "published"
                 ? "bg-green-100 text-green-700"
-                : article.status === "draft"
-                  ? "bg-yellow-100 text-yellow-700"
-                  : "bg-gray-100 text-gray-700"
+                : isScheduled
+                  ? "bg-indigo-100 text-indigo-700"
+                  : article.status === "draft"
+                    ? "bg-yellow-100 text-yellow-700"
+                    : "bg-gray-100 text-gray-700"
             }`}
           >
-            {article.status}
+            {isScheduled ? "scheduled" : article.status}
           </span>
         )}
 
         {hasActivity && (
-          <div className="absolute top-2 left-2 flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-700 text-xs font-medium rounded">
+          <div className="absolute top-2 left-9 flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs font-medium rounded tabular-nums">
             <Bell className="w-3 h-3" />
             {totalActivity}
           </div>
@@ -81,6 +115,7 @@ export default function ArticleCard({
         <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onShare(article);
@@ -95,6 +130,7 @@ export default function ArticleCard({
               )}
             </button>
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit(article.id);
@@ -106,6 +142,7 @@ export default function ArticleCard({
             </button>
             {article.status === "published" && canUnpublish && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onUnpublish(article);
@@ -118,6 +155,7 @@ export default function ArticleCard({
             )}
             {canDelete && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete(article);
@@ -131,23 +169,27 @@ export default function ArticleCard({
           </div>
         </div>
       </div>
-      <div className="mt-3">
-        <h3 className="text-sm font-medium text-gray-900 truncate w-full leading-tight">
+
+      <div className="mt-2.5">
+        <h3 className="text-sm font-medium text-gray-900 truncate leading-tight">
           {article.title}
         </h3>
-        <div className="flex items-center justify-between mt-1">
-          <p className="text-xs text-gray-500 flex items-center gap-1">
-            <FileText className="w-3 h-3 text-[#3182ce]" />
+        <div className="flex items-center justify-between mt-1 text-xs text-gray-500">
+          <span className="truncate">
             {article.category?.name || "Uncategorized"}
-          </p>
-          {article.author && (
-            <p className="text-xs text-gray-400 flex items-center gap-1">
-              <span className="truncate max-w-[80px]">
-                {article.author.name}
-              </span>
-            </p>
-          )}
+            {article.author?.name ? ` · ${article.author.name}` : ""}
+          </span>
+          <span className="inline-flex items-center gap-1 text-gray-400 tabular-nums shrink-0 ml-2">
+            <Eye className="w-3 h-3" />
+            {article.views ?? 0}
+          </span>
         </div>
+        {isScheduled && article.scheduled_at && (
+          <p className="mt-0.5 text-[11px] text-indigo-600 flex items-center gap-1 tabular-nums truncate">
+            <Clock className="w-3 h-3 shrink-0" />
+            {new Date(article.scheduled_at).toLocaleString()}
+          </p>
+        )}
       </div>
     </div>
   );

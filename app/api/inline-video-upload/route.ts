@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createAsset, addArticleAsset } from "@/supabase/CRUD/queries";
+import {
+  createAssetAdmin,
+  linkArticleAssetAdmin,
+} from "@/supabase/modules/assetsAdmin";
 import {
   assertSameOrigin,
   checkAuthStatusServer,
@@ -115,7 +118,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const asset = await createAsset({
+    const asset = await createAssetAdmin({
       name: safeFileName,
       url: fileUrl,
       type: "video",
@@ -130,7 +133,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (articleId && asset.id) {
-      await addArticleAsset(articleId, asset.id);
+      await linkArticleAssetAdmin(articleId, asset.id);
     }
 
     return NextResponse.json({
