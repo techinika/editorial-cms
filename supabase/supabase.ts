@@ -1,13 +1,37 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_PROJECT_URL;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_API_KEY;
-const serviceKey = process.env.SERVICE_KEY;
-
 let _supabase: SupabaseClient | null = null;
 let _supabaseAdmin: SupabaseClient | null = null;
 let _mockClient: SupabaseClient | null = null;
 let _warnedMock = false;
+let _warnedMissingServiceKey = false;
+
+function getSupabaseUrl(): string | undefined {
+  return (
+    process.env.NEXT_PUBLIC_PROJECT_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    undefined
+  );
+}
+
+function getPublishableKey(): string | undefined {
+  return (
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_API_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    undefined
+  );
+}
+
+function getSecretKey(): string | undefined {
+  return (
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SERVICE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    undefined
+  );
+}
 
 function createMockSupabaseClient(): SupabaseClient {
   if (!_warnedMock) {
@@ -84,32 +108,49 @@ const getMockClient = (): SupabaseClient => {
   return _mockClient;
 };
 
-// Anon client - safe for client-side use (respects RLS)
+// Public/publishable client - safe for client-side use (respects RLS)
 export const getSupabase = (): SupabaseClient => {
-  if (!supabaseUrl || !supabaseAnonKey) {
+  const supabaseUrl = getSupabaseUrl();
+  const publicKey = getPublishableKey();
+  if (!supabaseUrl || !publicKey) {
     return getMockClient();
   }
   if (!_supabase) {
-    _supabase = createClient(supabaseUrl, supabaseAnonKey);
+    _supabase = createClient(supabaseUrl, publicKey);
   }
   return _supabase;
 };
 
-// Admin client - server-side only (bypasses RLS). Never export to client components.
+// Secret/service admin client - server-side only (bypasses RLS). Never export to client components.
 export const getSupabaseAdmin = (): SupabaseClient => {
-  if (!supabaseUrl || !serviceKey) {
-    if (supabaseUrl && supabaseAnonKey) {
+  if (typeof window !== "undefined") {
+    throw new Error("Server Supabase admin client cannot be used in the browser");
+  }
+  const supabaseUrl = getSupabaseUrl();
+  const secretKey = getSecretKey();
+  const publicKey = getPublishableKey();
+
+  if (!supabaseUrl || !secretKey) {
+    if (!_warnedMissingServiceKey) {
+      _warnedMissingServiceKey = true;
+      console.error(
+        "[supabase] Missing server secret key (expected SUPABASE_SECRET_KEY, SERVICE_KEY, SUPABASE_SERVICE_KEY, or SUPABASE_SERVICE_ROLE_KEY).",
+      );
+    }
+    if (supabaseUrl && publicKey) {
       return getSupabase();
     }
     return getMockClient();
   }
   if (!_supabaseAdmin) {
-    _supabaseAdmin = createClient(supabaseUrl, serviceKey);
+    _supabaseAdmin = createClient(supabaseUrl, secretKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
   }
   return _supabaseAdmin;
 };
 
-// Default lazy export for client components (anon key)
+// Default lazy export for client components (publishable/anon key)
 const supabaseProxy = new Proxy({} as SupabaseClient, {
   get(_target, prop) {
     return (getSupabase() as unknown as Record<string | symbol, unknown>)[prop];
@@ -119,13 +160,9 @@ const supabaseProxy = new Proxy({} as SupabaseClient, {
 export default supabaseProxy;
 
 // Lazy admin client - only instantiated when first accessed on the server.
-// Do NOT import this in client components — it will leak the service key.
-let _supabaseAdminExport: SupabaseClient | null = null;
+// Do NOT import this in client components — it will leak the secret/service key.
 export const getSupabaseAdminClient = (): SupabaseClient => {
-  if (!_supabaseAdminExport) {
-    _supabaseAdminExport = getSupabaseAdmin();
-  }
-  return _supabaseAdminExport;
+  return getSupabaseAdmin();
 };
 
 // Backward-compat proxy: accessing supabaseAdminClient.xxx lazily creates the client.

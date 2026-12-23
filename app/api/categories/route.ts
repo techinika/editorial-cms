@@ -23,7 +23,14 @@ export async function GET() {
 
     if (error) {
       console.error("GET /api/categories error:", error);
-      return NextResponse.json({ error: "Failed to load categories" }, { status: 500 });
+      const msg = (error.message || "").toLowerCase();
+      const hint =
+        error.code === "42501"
+          ? "Database permission denied — verify your server Supabase secret/service key"
+          : msg.includes("invalid api key") || msg.includes("jwt")
+            ? "Invalid Supabase API key — verify NEXT_PUBLIC_PROJECT_URL and SUPABASE_SECRET_KEY/SERVICE_KEY"
+            : "Failed to load categories";
+      return NextResponse.json({ error: hint }, { status: 500 });
     }
 
     return NextResponse.json({ categories: data || [] });
